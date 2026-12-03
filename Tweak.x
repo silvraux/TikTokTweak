@@ -6,444 +6,281 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-static BOOL GetPrefBool(NSString *key, BOOL defaultVal) {
-    id val = [[NSUserDefaults standardUserDefaults] objectForKey:key];
-    return val ? [val boolValue] : defaultVal;
-}
+static BOOL GetB(NSString *k, BOOL d) { id v = [[NSUserDefaults standardUserDefaults] objectForKey:k]; return v ? [v boolValue] : d; }
+static NSString *GetS(NSString *k, NSString *d) { NSString *v = [[NSUserDefaults standardUserDefaults] stringForKey:k]; return v.length ? v : d; }
+static float GetF(NSString *k, float d) { id v = [[NSUserDefaults standardUserDefaults] objectForKey:k]; return v ? [v floatValue] : d; }
 
-static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
-    NSString *val = [[NSUserDefaults standardUserDefaults] stringForKey:key];
-    return val.length > 0 ? val : defaultVal;
-}
-
-static float GetPrefFloat(NSString *key, float defaultVal) {
-    id val = [[NSUserDefaults standardUserDefaults] objectForKey:key];
-    return val ? [val floatValue] : defaultVal;
-}
-
-static UIWindow *GetActiveWindow(void) {
-    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:[UIWindowScene class]]) {
-            for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-                if (w.isKeyWindow) return w;
-            }
-        }
-    }
+static UIWindow *ActiveWin(void) {
+    for (UIScene *s in [UIApplication sharedApplication].connectedScenes)
+        if (s.activationState == UISceneActivationStateForegroundActive && [s isKindOfClass:[UIWindowScene class]])
+            for (UIWindow *w in ((UIWindowScene *)s).windows) if (w.isKeyWindow) return w;
     return nil;
 }
 
-static UIViewController *TopMostViewController(void) {
-    UIWindow *keyWindow = GetActiveWindow();
-    UIViewController *top = keyWindow.rootViewController;
-    while (top.presentedViewController) {
-        top = top.presentedViewController;
-    }
-    return top;
+static UIViewController *TopVC(void) {
+    UIViewController *t = ActiveWin().rootViewController;
+    while (t.presentedViewController) t = t.presentedViewController;
+    return t;
 }
 
-@interface SilvrauxOSMViewController : UIViewController
-@property (nonatomic, strong) WKWebView *webView;
+@interface ParallelOSMViewController : UIViewController
+@property (nonatomic, strong) WKWebView *web;
 @end
 
-@implementation SilvrauxOSMViewController
-
+@implementation ParallelOSMViewController
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
+    WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+    cfg.suppressesIncrementalRendering = YES;
+    self.web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:cfg];
+    self.web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:self.web];
+    [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://openstreetmap.org"]]];
 
-    WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
-    config.suppressesIncrementalRendering = YES;
-    self.webView = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:config];
-    self.webView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:self.webView];
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(16, 54, self.view.bounds.size.width - 32, 48)];
+    bar.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.85];
+    bar.layer.cornerRadius = 14;
+    bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [self.view addSubview:bar];
 
-    [self.webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://openstreetmap.org"]]];
+    UIButton *cls = [UIButton buttonWithType:UIButtonTypeSystem];
+    cls.frame = CGRectMake(12, 4, 70, 40);
+    [cls setTitle:@"Close" forState:UIControlStateNormal];
+    [cls setTitleColor:[UIColor systemRedColor] forState:UIControlStateNormal];
+    cls.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    [cls addTarget:self action:@selector(closeMap) forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:cls];
 
-    UIView *topBar = [[UIView alloc] initWithFrame:CGRectMake(16, 54, self.view.bounds.size.width - 32, 50)];
-    topBar.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.85];
-    topBar.layer.cornerRadius = 14;
-    topBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.view addSubview:topBar];
-
-    UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    closeBtn.frame = CGRectMake(12, 5, 75, 40);
-    [closeBtn setTitle:@"Close" forState:UIControlStateNormal];
-    [closeBtn setTitleColor:[UIColor systemRedColor] forState:UIControlStateNormal];
-    closeBtn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    [closeBtn addTarget:self action:@selector(closeMap) forControlEvents:UIControlEventTouchUpInside];
-    [topBar addSubview:closeBtn];
-
-    UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(90, 5, topBar.bounds.size.width - 105, 40)];
-    titleLbl.text = @"Free OpenStreetMap (Lite)";
-    titleLbl.textColor = [UIColor whiteColor];
-    titleLbl.font = [UIFont boldSystemFontOfSize:15];
-    titleLbl.textAlignment = NSTextAlignmentRight;
-    titleLbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [topBar addSubview:titleLbl];
+    UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(90, 4, bar.bounds.size.width - 105, 40)];
+    lbl.text = @"Free OpenStreetMap (Lite)";
+    lbl.textColor = [UIColor whiteColor];
+    lbl.font = [UIFont boldSystemFontOfSize:15];
+    lbl.textAlignment = NSTextAlignmentRight;
+    lbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [bar addSubview:lbl];
 }
-
 - (void)closeMap {
-    [self.webView stopLoading];
-    [self.webView removeFromSuperview];
-    self.webView = nil;
+    [self.web stopLoading];
+    [self.web removeFromSuperview];
+    self.web = nil;
     [self dismissViewControllerAnimated:YES completion:nil];
 }
-
 @end
 
-static void SafeSwizzleVoidNoArgs(const char *className, const char *selName, IMP replacementIMP, IMP *origIMPOut) {
-    Class cls = objc_getClass(className);
-    if (!cls) return;
-    SEL sel = sel_registerName(selName);
-    Method m = class_getInstanceMethod(cls, sel);
+static void SafeSwizzle(const char *clsName, const char *selName, IMP rep, IMP *orig) {
+    Class c = objc_getClass(clsName);
+    if (!c) return;
+    Method m = class_getInstanceMethod(c, sel_registerName(selName));
     if (!m) return;
-    if (origIMPOut) *origIMPOut = method_getImplementation(m);
-    method_setImplementation(m, replacementIMP);
+    if (orig) *orig = method_getImplementation(m);
+    method_setImplementation(m, rep);
 }
 
-static IMP orig_markStoryViewed = NULL;
-static void swizzled_markStoryViewed(id self, SEL _cmd, id arg1) {
-    if (GetPrefBool(@"st_anon_story", YES)) return;
-    if (orig_markStoryViewed) ((void (*)(id, SEL, id))orig_markStoryViewed)(self, _cmd, arg1);
-}
+static IMP oStory = NULL, oProf = NULL, oType = NULL, oRead = NULL, oRate = NULL;
+static void sStory(id s, SEL c, id a) { if (!GetB(@"st_anon_story", YES) && oStory) ((void (*)(id, SEL, id))oStory)(s, c, a); }
+static void sProf(id s, SEL c) { if (!GetB(@"st_anon_profile", YES) && oProf) ((void (*)(id, SEL))oProf)(s, c); }
+static void sType(id s, SEL c) { if (!GetB(@"st_ghost_dm", YES) && oType) ((void (*)(id, SEL))oType)(s, c); }
+static void sRead(id s, SEL c, id a) { if (!GetB(@"st_ghost_dm", YES) && oRead) ((void (*)(id, SEL, id))oRead)(s, c, a); }
+static void sRate(id s, SEL c, float r) { float cr = GetF(@"st_playback_rate", 1.0f); if (r > 0 && cr != 1.0f) r = cr; if (oRate) ((void (*)(id, SEL, float))oRate)(s, c, r); }
 
-static IMP orig_reportProfileView = NULL;
-static void swizzled_reportProfileView(id self, SEL _cmd) {
-    if (GetPrefBool(@"st_anon_profile", YES)) return;
-    if (orig_reportProfileView) ((void (*)(id, SEL))orig_reportProfileView)(self, _cmd);
-}
-
-static IMP orig_sendTyping = NULL;
-static void swizzled_sendTyping(id self, SEL _cmd) {
-    if (GetPrefBool(@"st_ghost_dm", YES)) return;
-    if (orig_sendTyping) ((void (*)(id, SEL))orig_sendTyping)(self, _cmd);
-}
-
-static IMP orig_markRead = NULL;
-static void swizzled_markRead(id self, SEL _cmd, id arg1) {
-    if (GetPrefBool(@"st_ghost_dm", YES)) return;
-    if (orig_markRead) ((void (*)(id, SEL, id))orig_markRead)(self, _cmd, arg1);
-}
-
-static IMP orig_playerSetRate = NULL;
-static void swizzled_playerSetRate(id self, SEL _cmd, float rate) {
-    float customRate = GetPrefFloat(@"st_playback_rate", 1.0f);
-    if (rate > 0.0f && customRate != 1.0f) {
-        rate = customRate;
+static void StyleViews(UIView *v) {
+    if (!v) return;
+    NSString *n = NSStringFromClass([v class]);
+    if ([n containsString:@"AWEFeedInteraction"] || [n containsString:@"AWEMusicCover"] || [n containsString:@"AWEFeedSticker"]) v.hidden = GetB(@"st_clear_display", NO);
+    if (GetB(@"st_comment_bg", NO) && ([n containsString:@"AWECommentPanel"] || [n containsString:@"AWECommentList"] || [n containsString:@"AWECommentInputView"])) {
+        NSString *col = GetS(@"st_comment_bg_color", @"Purple");
+        if ([col isEqualToString:@"Crimson"]) v.backgroundColor = [UIColor colorWithRed:0.28 green:0.04 blue:0.08 alpha:0.96];
+        else if ([col isEqualToString:@"Ocean"]) v.backgroundColor = [UIColor colorWithRed:0.04 green:0.14 blue:0.28 alpha:0.96];
+        else if ([col isEqualToString:@"Emerald"]) v.backgroundColor = [UIColor colorWithRed:0.04 green:0.22 blue:0.14 alpha:0.96];
+        else if ([col isEqualToString:@"OLED"]) v.backgroundColor = [UIColor blackColor];
+        else v.backgroundColor = [UIColor colorWithRed:0.18 green:0.06 blue:0.28 alpha:0.96];
     }
-    if (orig_playerSetRate) ((void (*)(id, SEL, float))orig_playerSetRate)(self, _cmd, rate);
+    if (GetB(@"st_oled_black", NO) && ([n containsString:@"AWETabBar"] || [n containsString:@"AWESetting"] || [n containsString:@"AWEProfile"])) v.backgroundColor = [UIColor blackColor];
+    for (UIView *sub in v.subviews) StyleViews(sub);
 }
 
-static UIColor *SelectedCommentColor(void) {
-    NSString *theme = GetPrefString(@"st_comment_bg_color", @"Purple");
-    if ([theme isEqualToString:@"Crimson"]) return [UIColor colorWithRed:0.28 green:0.04 blue:0.08 alpha:0.96];
-    if ([theme isEqualToString:@"Ocean"]) return [UIColor colorWithRed:0.04 green:0.14 blue:0.28 alpha:0.96];
-    if ([theme isEqualToString:@"Emerald"]) return [UIColor colorWithRed:0.04 green:0.22 blue:0.14 alpha:0.96];
-    if ([theme isEqualToString:@"OLED"]) return [UIColor colorWithRed:0.0 green:0.0 blue:0.0 alpha:0.98];
-    return [UIColor colorWithRed:0.18 green:0.06 blue:0.28 alpha:0.96];
+static void GrabStrings(UIView *v, NSMutableArray *arr) {
+    if (!v || v.hidden) return;
+    if ([v isKindOfClass:[UILabel class]] && ((UILabel *)v).text.length > 2) [arr addObject:((UILabel *)v).text];
+    if ([v isKindOfClass:[UITextView class]] && ((UITextView *)v).text.length > 2) [arr addObject:((UITextView *)v).text];
+    for (UIView *sub in v.subviews) GrabStrings(sub, arr);
 }
 
-static void ApplyUIStylesOnce(UIView *root, BOOL clearUI, BOOL oledBlack, BOOL commentBG, UIColor *commentTint) {
-    if (!root) return;
-    NSString *clsName = NSStringFromClass([root class]);
-
-    if ([clsName containsString:@"AWEFeedInteraction"] ||
-        [clsName containsString:@"AWEMusicCover"] ||
-        [clsName containsString:@"AWEFeedSticker"]) {
-        root.hidden = clearUI;
-    }
-
-    if (commentBG && ([clsName containsString:@"AWECommentPanel"] ||
-                      [clsName containsString:@"AWECommentList"] ||
-                      [clsName containsString:@"AWECommentInputView"])) {
-        root.backgroundColor = commentTint;
-    }
-
-    if (oledBlack && !commentBG && ([clsName containsString:@"AWETabBar"] ||
-                                    [clsName containsString:@"AWESetting"] ||
-                                    [clsName containsString:@"AWEProfile"])) {
-        root.backgroundColor = [UIColor blackColor];
-    }
-
-    for (UIView *sub in root.subviews) {
-        ApplyUIStylesOnce(sub, clearUI, oledBlack, commentBG, commentTint);
-    }
-}
-
-static void CollectVisibleStrings(UIView *root, NSMutableArray<NSString *> *outStrings) {
-    if (!root || root.hidden) return;
-    if ([root isKindOfClass:[UILabel class]]) {
-        NSString *t = ((UILabel *)root).text;
-        if (t.length > 2) [outStrings addObject:t];
-    } else if ([root isKindOfClass:[UITextView class]]) {
-        NSString *t = ((UITextView *)root).text;
-        if (t.length > 2) [outStrings addObject:t];
-    }
-    for (UIView *sub in root.subviews) {
-        CollectVisibleStrings(sub, outStrings);
-    }
-}
-
-@interface SilvrauxMenuHandler : NSObject
-@property (nonatomic, strong) NSTimer *autoScrollTimer;
-@property (nonatomic, strong) NSTimer *sessionTimer;
-@property (nonatomic, strong) UIButton *settingsGearBtn;
-@property (nonatomic, strong) UILabel *hudLabel;
-@property (nonatomic, strong) CAEmitterLayer *particleLayer;
-@property (nonatomic, assign) BOOL isUnlockedThisSession;
-@property (nonatomic, assign) NSInteger sessionSeconds;
-@property (nonatomic, assign) CGFloat savedBrightness;
+@interface ParallelManager : NSObject
+@property (nonatomic, strong) NSTimer *scrollTimer, *hudTimer;
+@property (nonatomic, strong) UIButton *gearBtn;
+@property (nonatomic, strong) UILabel *hudLbl;
+@property (nonatomic, strong) CAEmitterLayer *emitter;
+@property (nonatomic, assign) BOOL unlocked;
+@property (nonatomic, assign) NSInteger secs;
+@property (nonatomic, assign) CGFloat savedBright;
 + (instancetype)shared;
-- (void)showMenu;
-- (void)refreshOverlaysAndEffects;
-- (void)restartAutoScrollIfNeeded;
-- (void)applyFeatureFlags;
-- (void)promptBiometricLockIfNeeded;
-- (void)triggerHapticIfEnabled;
+- (void)openMenu;
+- (void)refreshEffects;
+- (void)updateScrollTimer;
 @end
 
-@interface SilvrauxGradientMenuVC : UIViewController
-@property (nonatomic, strong) CAGradientLayer *gradientLayer;
-@property (nonatomic, strong) UIScrollView *scrollView;
-@property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UILabel *subtitleLabel;
+@interface ParallelMenuVC : UIViewController
+@property (nonatomic, strong) CAGradientLayer *grad;
+@property (nonatomic, strong) UIScrollView *scroll;
+@property (nonatomic, strong) UILabel *titleLbl, *subLbl;
 @end
 
-@implementation SilvrauxGradientMenuVC
-
-- (NSArray *)colorsForTheme:(NSString *)theme {
-    if ([theme isEqualToString:@"Midnight Purple"]) {
-        return @[
-            (__bridge id)[UIColor colorWithRed:0.16 green:0.06 blue:0.32 alpha:1.0].CGColor,
-            (__bridge id)[UIColor colorWithRed:0.36 green:0.14 blue:0.62 alpha:1.0].CGColor,
-            (__bridge id)[UIColor colorWithRed:0.08 green:0.04 blue:0.18 alpha:1.0].CGColor
-        ];
-    } else if ([theme isEqualToString:@"Sunset Rose"]) {
-        return @[
-            (__bridge id)[UIColor colorWithRed:1.00 green:0.78 blue:0.72 alpha:1.0].CGColor,
-            (__bridge id)[UIColor colorWithRed:0.90 green:0.32 blue:0.52 alpha:1.0].CGColor,
-            (__bridge id)[UIColor colorWithRed:0.32 green:0.08 blue:0.22 alpha:1.0].CGColor
-        ];
-    } else if ([theme isEqualToString:@"Emerald Mint"]) {
-        return @[
-            (__bridge id)[UIColor colorWithRed:0.86 green:1.00 blue:0.94 alpha:1.0].CGColor,
-            (__bridge id)[UIColor colorWithRed:0.18 green:0.72 blue:0.56 alpha:1.0].CGColor,
-            (__bridge id)[UIColor colorWithRed:0.04 green:0.28 blue:0.24 alpha:1.0].CGColor
-        ];
-    } else if ([theme isEqualToString:@"OLED Black"]) {
-        return @[
-            (__bridge id)[UIColor colorWithRed:0.06 green:0.06 blue:0.08 alpha:1.0].CGColor,
-            (__bridge id)[UIColor colorWithRed:0.00 green:0.00 blue:0.00 alpha:1.0].CGColor
-        ];
-    }
-@implementation SilvrauxMenuHandler
-
-+ (instancetype)shared {
-    static SilvrauxMenuHandler *instance = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        instance = [[SilvrauxMenuHandler alloc] init];
-        instance.savedBrightness = -1.0;
-    });
-    return instance;
+@implementation ParallelMenuVC
+- (NSArray *)themeColors:(NSString *)t {
+    if ([t isEqualToString:@"Midnight Purple"]) return @[(__bridge id)[UIColor colorWithRed:0.16 green:0.06 blue:0.32 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.36 green:0.14 blue:0.62 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.08 green:0.04 blue:0.18 alpha:1].CGColor];
+    if ([t isEqualToString:@"Sunset Rose"]) return @[(__bridge id)[UIColor colorWithRed:1.0 green:0.78 blue:0.72 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.90 green:0.32 blue:0.52 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.32 green:0.08 blue:0.22 alpha:1].CGColor];
+    if ([t isEqualToString:@"Emerald Mint"]) return @[(__bridge id)[UIColor colorWithRed:0.86 green:1.0 blue:0.94 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.18 green:0.72 blue:0.56 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.04 green:0.28 blue:0.24 alpha:1].CGColor];
+    if ([t isEqualToString:@"OLED Black"]) return @[(__bridge id)[UIColor colorWithRed:0.06 green:0.06 blue:0.08 alpha:1].CGColor, (__bridge id)[UIColor blackColor].CGColor];
+    return @[(__bridge id)[UIColor colorWithRed:0.97 green:0.99 blue:1.0 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.56 green:0.88 blue:0.96 alpha:1].CGColor, (__bridge id)[UIColor colorWithRed:0.04 green:0.46 blue:0.62 alpha:1].CGColor];
 }
 
-- (void)triggerHapticIfEnabled {
-    if (GetPrefBool(@"st_haptics", YES)) {
-        UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-        [gen impactOccurred];
-    }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.45];
+    CGFloat w = self.view.bounds.size.width - 28, h = self.view.bounds.size.height * 0.78;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(14, (self.view.bounds.size.height - h) / 2.0, w, h)];
+    card.layer.cornerRadius = 26;
+    card.clipsToBounds = YES;
+    card.layer.borderWidth = 1.2;
+    card.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.5].CGColor;
+    [self.view addSubview:card];
+
+    self.grad = [CAGradientLayer layer];
+    self.grad.frame = card.bounds;
+    self.grad.startPoint = CGPointMake(0.1, 0.0);
+    self.grad.endPoint = CGPointMake(0.9, 1.0);
+    [card.layer insertSublayer:self.grad atIndex:0];
+
+    self.titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(20, 18, w - 90, 28)];
+    self.titleLbl.text = @"Parallel IPA";
+    self.titleLbl.font = [UIFont systemFontOfSize:22 weight:UIFontWeightHeavy];
+    [card addSubview:self.titleLbl];
+
+    self.subLbl = [[UILabel alloc] initWithFrame:CGRectMake(20, 46, w - 90, 18)];
+    self.subLbl.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    [card addSubview:self.subLbl];
+
+    UIButton *xBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    xBtn.frame = CGRectMake(w - 64, 18, 46, 36);
+    xBtn.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.65];
+    xBtn.layer.cornerRadius = 18;
+    [xBtn setTitle:@"✕" forState:UIControlStateNormal];
+    [xBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    xBtn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    [xBtn addTarget:self action:@selector(closeMenu) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:xBtn];
+
+    self.scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(14, 74, w - 28, h - 88)];
+    [card addSubview:self.scroll];
+    [self reloadRows];
 }
 
-- (void)promptBiometricLockIfNeeded {
-    if (!GetPrefBool(@"st_faceid_lock", NO) || self.isUnlockedThisSession) return;
-    LAContext *ctx = [[LAContext alloc] init];
-    NSError *err = nil;
-    if ([ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&err]) {
-        [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication
-            localizedReason:@"Unlock Parallel IPA"
-                      reply:^(BOOL success, NSError *error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (success) {
-                    self.isUnlockedThisSession = YES;
-                } else {
-                    exit(0);
+- (void)reloadRows {
+@implementation ParallelManager
++ (instancetype)shared { static ParallelManager *i; static dispatch_once_t o; dispatch_once(&o, ^{ i = [ParallelManager new]; i.savedBright = -1; }); return i; }
+- (void)openMenu {
+    if (GetB(@"st_haptics", YES)) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    ParallelMenuVC *vc = [ParallelMenuVC new];
+    vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    vc.modalTransitionStyle = UIModalTransitionCrossDissolve;
+    [TopVC() presentViewController:vc animated:YES completion:nil];
+}
+- (void)updateScrollTimer {
+    [self.scrollTimer invalidate]; self.scrollTimer = nil;
+    if (GetB(@"st_autoscroll", NO)) {
+        self.scrollTimer = [NSTimer scheduledTimerWithTimeInterval:12.0 repeats:YES block:^(NSTimer *t) {
+            for (UIView *v in ActiveWin().rootViewController.view.subviews)
+                if ([v isKindOfClass:[UIScrollView class]] && ((UIScrollView *)v).pagingEnabled) {
+                    UIScrollView *sv = (UIScrollView *)v;
+                    if (sv.contentOffset.y + sv.bounds.size.height < sv.contentSize.height)
+                        [sv setContentOffset:CGPointMake(0, sv.contentOffset.y + sv.bounds.size.height) animated:YES];
                 }
-            });
         }];
     }
 }
-
-- (void)applyFeatureFlags {
-    if (GetPrefBool(@"st_unlock_banners", YES)) {
-        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-        [ud setBool:YES forKey:@"enable_profile_banner"];
-        [ud setBool:YES forKey:@"enable_profile_background"];
-        [ud setBool:YES forKey:@"enable_inbox_background"];
-        [ud setBool:YES forKey:@"enable_im_chat_wallpaper"];
-        [ud synchronize];
+- (void)refreshEffects {
+    UIWindow *w = ActiveWin(); if (!w) return;
+    if (!self.gearBtn) {
+        self.gearBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        self.gearBtn.frame = CGRectMake(w.bounds.size.width - 54, 108, 38, 38);
+        self.gearBtn.backgroundColor = [UIColor colorWithRed:0.04 green:0.46 blue:0.62 alpha:0.88];
+        self.gearBtn.layer.cornerRadius = 19;
+        self.gearBtn.layer.borderWidth = 1.2;
+        self.gearBtn.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.75].CGColor;
+        [self.gearBtn setTitle:@"⚙️" forState:UIControlStateNormal];
+        [self.gearBtn addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
     }
-}
+    if (!self.gearBtn.superview) [w addSubview:self.gearBtn];
+    [w bringSubviewToFront:self.gearBtn];
+    self.gearBtn.hidden = GetB(@"st_hide_gear", NO);
 
-- (void)refreshOverlaysAndEffects {
-    UIWindow *win = GetActiveWindow();
-    if (!win) return;
-
-    if (!self.settingsGearBtn) {
-        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-        btn.frame = CGRectMake(win.bounds.size.width - 54, 108, 38, 38);
-        btn.backgroundColor = [[UIColor colorWithRed:0.04 green:0.46 blue:0.62 alpha:1.0] colorWithAlphaComponent:0.88];
-        btn.layer.cornerRadius = 19;
-        btn.layer.borderWidth = 1.2;
-        btn.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.75].CGColor;
-        [btn setTitle:@"⚙️" forState:UIControlStateNormal];
-        btn.titleLabel.font = [UIFont systemFontOfSize:18];
-        [btn addTarget:self action:@selector(showMenu) forControlEvents:UIControlEventTouchUpInside];
-        self.settingsGearBtn = btn;
-    }
-    if (!self.settingsGearBtn.superview) [win addSubview:self.settingsGearBtn];
-    [win bringSubviewToFront:self.settingsGearBtn];
-    self.settingsGearBtn.hidden = GetPrefBool(@"st_hide_gear", NO);
-
-    BOOL particlesOn = GetPrefBool(@"st_particles", NO);
-    if (particlesOn) {
-        if (!self.particleLayer) {
-            CAEmitterLayer *emitter = [CAEmitterLayer layer];
-            emitter.emitterPosition = CGPointMake(win.bounds.size.width / 2.0, -10);
-            emitter.emitterShape = kCAEmitterLayerLine;
-            emitter.emitterSize = CGSizeMake(win.bounds.size.width, 1);
-
-            CAEmitterCell *flake = [CAEmitterCell emitterCell];
-            flake.birthRate = 10.0;
-            flake.lifetime = 8.0;
-            flake.velocity = 55.0;
-            flake.velocityRange = 25.0;
-            flake.yAcceleration = 12.0;
-            flake.scale = 0.25;
-            flake.scaleRange = 0.15;
-            flake.alphaSpeed = -0.08;
-
+    if (GetB(@"st_particles", NO)) {
+        if (!self.emitter) {
+            self.emitter = [CAEmitterLayer layer];
+            self.emitter.emitterPosition = CGPointMake(w.bounds.size.width / 2.0, -10);
+            self.emitter.emitterShape = kCAEmitterLayerLine;
+            self.emitter.emitterSize = CGSizeMake(w.bounds.size.width, 1);
+            CAEmitterCell *c = [CAEmitterCell emitterCell];
+            c.birthRate = 10; c.lifetime = 8; c.velocity = 55; c.yAcceleration = 12; c.scale = 0.25; c.alphaSpeed = -0.08;
             UIGraphicsBeginImageContextWithOptions(CGSizeMake(12, 12), NO, 0);
             [[[UIColor whiteColor] colorWithAlphaComponent:0.85] setFill];
             [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 12, 12)] fill];
-            UIImage *dot = UIGraphicsGetImageFromCurrentImageContext();
+            c.contents = (__bridge id)UIGraphicsGetImageFromCurrentImageContext().CGImage;
             UIGraphicsEndImageContext();
-
-            flake.contents = (__bridge id)dot.CGImage;
-            emitter.emitterCells = @[flake];
-            self.particleLayer = emitter;
+            self.emitter.emitterCells = @[c];
         }
-        if (!self.particleLayer.superview) [win.layer addSublayer:self.particleLayer];
-    } else if (self.particleLayer) {
-        [self.particleLayer removeFromSuperlayer];
-        self.particleLayer = nil;
-    }
+        if (!self.emitter.superview) [w.layer addSublayer:self.emitter];
+    } else { [self.emitter removeFromSuperlayer]; self.emitter = nil; }
 
-    if (GetPrefBool(@"st_neon_border", NO)) {
-        win.layer.borderWidth = 2.5;
-        win.layer.borderColor = [UIColor systemCyanColor].CGColor;
-        win.layer.cornerRadius = 44.0;
-    } else {
-        win.layer.borderWidth = 0.0;
-    }
+    w.layer.borderWidth = GetB(@"st_neon_border", NO) ? 2.5 : 0.0;
+    w.layer.borderColor = [UIColor systemCyanColor].CGColor;
+    w.layer.cornerRadius = GetB(@"st_neon_border", NO) ? 44.0 : 0.0;
 
-    BOOL hudOn = GetPrefBool(@"st_watch_hud", NO);
-    if (hudOn) {
-        if (!self.hudLabel) {
-            UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(16, 56, 110, 24)];
-            lbl.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.7];
-            lbl.textColor = [UIColor systemCyanColor];
-            lbl.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightBold];
-            lbl.textAlignment = NSTextAlignmentCenter;
-            lbl.layer.cornerRadius = 12;
-            lbl.clipsToBounds = YES;
-            lbl.text = @"⏱️ 0m 00s";
-            self.hudLabel = lbl;
+    if (GetB(@"st_watch_hud", NO)) {
+        if (!self.hudLbl) {
+            self.hudLbl = [[UILabel alloc] initWithFrame:CGRectMake(16, 56, 110, 24)];
+            self.hudLbl.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.7];
+            self.hudLbl.textColor = [UIColor systemCyanColor];
+            self.hudLbl.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightBold];
+            self.hudLbl.textAlignment = NSTextAlignmentCenter;
+            self.hudLbl.layer.cornerRadius = 12; self.hudLbl.clipsToBounds = YES;
         }
-        if (!self.hudLabel.superview) [win addSubview:self.hudLabel];
-        [win bringSubviewToFront:self.hudLabel];
-        self.hudLabel.hidden = NO;
-
-        if (!self.sessionTimer) {
-            self.sessionTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) {
-                self.sessionSeconds++;
-                NSInteger mins = self.sessionSeconds / 60;
-                NSInteger secs = self.sessionSeconds % 60;
-                self.hudLabel.text = [NSString stringWithFormat:@"⏱️ %ldm %02lds", (long)mins, (long)secs];
-            }];
-        }
-    } else {
-        self.hudLabel.hidden = YES;
-        [self.sessionTimer invalidate];
-        self.sessionTimer = nil;
-    }
-
-    BOOL clearUI = GetPrefBool(@"st_clear_display", NO);
-    BOOL oled = GetPrefBool(@"st_oled_black", NO);
-    BOOL commentBG = GetPrefBool(@"st_comment_bg", NO);
-    ApplyUIStylesOnce(win, clearUI, oled, commentBG, SelectedCommentColor());
+        if (!self.hudLbl.superview) [w addSubview:self.hudLbl];
+        self.hudLbl.hidden = NO;
+        if (!self.hudTimer) self.hudTimer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *t) { self.secs++; self.hudLbl.text = [NSString stringWithFormat:@"⏱️ %ldm %02lds", (long)(self.secs/60), (long)(self.secs%60)]; }];
+    } else { self.hudLbl.hidden = YES; [self.hudTimer invalidate]; self.hudTimer = nil; }
+    StyleViews(w);
 }
-
-- (void)restartAutoScrollIfNeeded {
-    [self.autoScrollTimer invalidate];
-    self.autoScrollTimer = nil;
-
-    if (GetPrefBool(@"st_autoscroll", NO)) {
-        self.autoScrollTimer = [NSTimer scheduledTimerWithTimeInterval:12.0 repeats:YES block:^(NSTimer *timer) {
-            UIWindow *win = GetActiveWindow();
-            if (!win) return;
-            for (UIView *v in win.rootViewController.view.subviews) {
-                if ([v isKindOfClass:[UIScrollView class]]) {
-                    UIScrollView *sv = (UIScrollView *)v;
-                    if (sv.pagingEnabled && sv.contentSize.height > sv.bounds.size.height) {
-                        CGFloat nextY = sv.contentOffset.y + sv.bounds.size.height;
-                        if (nextY < sv.contentSize.height) {
-                            [self triggerHapticIfEnabled];
-                            [sv setContentOffset:CGPointMake(0, nextY) animated:YES];
-                        }
-                    }
-                }
-            }
-        }];
-    }
-}
-
-- (void)showMenu {
-    [self triggerHapticIfEnabled];
-    UIViewController *topVC = TopMostViewController();
-    if (!topVC) return;
-
-    SilvrauxGradientMenuVC *menuVC = [[SilvrauxGradientMenuVC alloc] init];
-    menuVC.modalPresentationStyle = UIModalPresentationOverFullScreen;
-    menuVC.modalTransitionStyle = UIModalTransitionCrossDissolve;
-    [topVC presentViewController:menuVC animated:YES completion:nil];
-}
-
 @end
 
 %ctor {
-    SafeSwizzleVoidNoArgs("AWEStoryViewModel", "markStoryAsViewed:", (IMP)swizzled_markStoryViewed, &orig_markStoryViewed);
-    SafeSwizzleVoidNoArgs("AWEUserProfileViewController", "reportProfileView", (IMP)swizzled_reportProfileView, &orig_reportProfileView);
-    SafeSwizzleVoidNoArgs("AWEIMChatViewController", "sendTypingStatus", (IMP)swizzled_sendTyping, &orig_sendTyping);
-    SafeSwizzleVoidNoArgs("AWEIMMessageConversation", "markAllMessagesAsRead:", (IMP)swizzled_markRead, &orig_markRead);
-    SafeSwizzleVoidNoArgs("AVPlayer", "setRate:", (IMP)swizzled_playerSetRate, &orig_playerSetRate);
+    SafeSwizzle("AWEStoryViewModel", "markStoryAsViewed:", (IMP)sStory, &oStory);
+    SafeSwizzle("AWEUserProfileViewController", "reportProfileView", (IMP)sProf, &oProf);
+    SafeSwizzle("AWEIMChatViewController", "sendTypingStatus", (IMP)sType, &oType);
+    SafeSwizzle("AWEIMMessageConversation", "markAllMessagesAsRead:", (IMP)sRead, &oRead);
+    SafeSwizzle("AVPlayer", "setRate:", (IMP)sRate, &oRate);
 
-    [[SilvrauxMenuHandler shared] applyFeatureFlags];
+    if (GetB(@"st_unlock_banners", YES)) {
+        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+        for (NSString *k in @[@"enable_profile_banner", @"enable_profile_background", @"enable_inbox_background", @"enable_im_chat_wallpaper"]) [ud setBool:YES forKey:k];
+    }
 
-    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
-                                                      object:nil
-                                                       queue:[NSOperationQueue mainQueue]
-                                                  usingBlock:^(NSNotification *note) {
-        [[SilvrauxMenuHandler shared] promptBiometricLockIfNeeded];
-        UIWindow *win = GetActiveWindow();
-        if (win && win.tag != 998877) {
-            win.tag = 998877;
-            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[SilvrauxMenuHandler shared]
-                                                                                  action:@selector(showMenu)];
-            tap.numberOfTouchesRequired = 3;
-            [win addGestureRecognizer:tap];
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+        if (GetB(@"st_faceid_lock", NO) && ![ParallelManager shared].unlocked) {
+            LAContext *ctx = [LAContext new];
+            if ([ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil])
+                [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:@"Unlock Parallel IPA" reply:^(BOOL ok, NSError *e) { dispatch_async(dispatch_get_main_queue(), ^{ if (ok) [ParallelManager shared].unlocked = YES; else exit(0); }); }];
         }
-        [[SilvrauxMenuHandler shared] refreshOverlaysAndEffects];
-        [[SilvrauxMenuHandler shared] restartAutoScrollIfNeeded];
+        UIWindow *w = ActiveWin();
+        if (w && w.tag != 998877) {
+            w.tag = 998877;
+            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[ParallelManager shared] action:@selector(openMenu)];
+            tap.numberOfTouchesRequired = 3;
+            [w addGestureRecognizer:tap];
+        }
+        [[ParallelManager shared] refreshEffects];
+        [[ParallelManager shared] updateScrollTimer];
     }];
 }
