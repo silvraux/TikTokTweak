@@ -23,11 +23,11 @@ jobs:
       - name: Compile Dylib
         run: |
           make clean package FINALPACKAGE=1
-          mkdir -p output
-          dpkg-deb -x packages/*.deb output/extracted
-          find output/extracted -name "*.dylib" -exec cp {} output/ \;
+          mkdir -p output/extracted
           cp packages/*.deb output/
-          rm -rf output/extracted
+          cd output/extracted && ar -x ../*.deb && tar -xf data.tar.*
+          find . -name "*.dylib" -exec cp {} .. \;
+          cd ../.. && rm -rf output/extracted
           ls -la output/
 
       - name: Upload Compiled Dylib
