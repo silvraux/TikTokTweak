@@ -6,8 +6,8 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = TikTokTweak
 
-TikTokTweak_FILES = Tweak.x
+TikTokTweak_FILES = Tweak.xm
 TikTokTweak_CFLAGS = -fobjc-arc
-TikTokTweak_FRAMEWORKS = UIKit Foundation
+TikTokTweak_FRAMEWORKS = UIKit Foundation WebKit PhotosUI UniformTypeIdentifiers QuartzCore
 
 include $(THEOS_MAKE_PATH)/tweak.mk
