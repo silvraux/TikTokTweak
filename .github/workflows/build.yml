@@ -7,16 +7,22 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/theos/theos-docker:latest
+    runs-on: macos-14
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Setup Theos
+        uses: waruhachi/theos-action@v2.6.5
+        with:
+          theos-src: 'waruhachi/theos'
+          theos-branch: 'main'
+          sdks-src: 'waruhachi/sdks'
+          sdks-branch: 'main'
+
       - name: Compile Dylib
         run: |
-          make package FINALPACKAGE=1
+          make clean package FINALPACKAGE=1
           mkdir -p output
           find .theos -name "*.dylib" -exec cp {} output/ \;
           find packages -name "*.deb" -exec cp {} output/ \;
