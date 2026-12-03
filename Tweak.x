@@ -220,7 +220,9 @@ static void GrabStrings(UIView *v, NSMutableArray *arr) {
         b.layer.borderWidth = 0.8;
         b.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.25].CGColor;
         b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
+        UIButtonConfiguration *buttonConfig = [UIButtonConfiguration plainButtonConfiguration];
+        buttonConfig.contentInsets = NSDirectionalEdgeInsetsMake(0, 14, 0, 14);
+        b.configuration = buttonConfig;
         [b setTitle:rows[i] forState:UIControlStateNormal];
         [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         b.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
@@ -294,7 +296,7 @@ static void GrabStrings(UIView *v, NSMutableArray *arr) {
     if (GetB(@"st_haptics", YES)) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     ParallelMenuVC *vc = [ParallelMenuVC new];
     vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
-    vc.modalTransitionStyle = UIModalTransitionCrossDissolve;
+    vc.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     [TopVC() presentViewController:vc animated:YES completion:nil];
 }
 - (void)updateScrollTimer {
