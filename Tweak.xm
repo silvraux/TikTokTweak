@@ -1,12 +1,28 @@
 #import <UIKit/UIKit.h>
+#import <PhotosUI/PhotosUI.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
 
 static NSString * const PTGatePreferenceKey = @"pt_profile_bg_gate";
+static NSString * const PTInboxWallpaperOpacityKey = @"pt_inbox_wallpaper_opacity";
+static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
 static void PTSetGateEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTGatePreferenceKey]; }
+static NSString *PTInboxWallpaperPath(void) {
+    NSURL *directory=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    return directory ? [directory URLByAppendingPathComponent:PTInboxWallpaperFilename].path : nil;
+}
+static BOOL PTInboxWallpaperEnabled(void) {
+    NSString *path=PTInboxWallpaperPath();
+    return path.length && [NSFileManager.defaultManager fileExistsAtPath:path];
+}
+static CGFloat PTInboxWallpaperOpacity(void) {
+    id value=[NSUserDefaults.standardUserDefaults objectForKey:PTInboxWallpaperOpacityKey];
+    return value ? MIN(.65,MAX(.12,[value doubleValue])) : .30;
+}
 static UIWindow *PTWindow(void);
 static UIViewController *PTTop(void);
+static void PTRefreshInboxWallpaperViews(void);
 
 static BOOL PTIsTargetTikTokBuild(void) {
     NSDictionary *info=NSBundle.mainBundle.infoDictionary;
@@ -40,22 +56,38 @@ static BOOL PTMethodHasSimpleSignature(Method method, char returnCode) {
     free(selectorType);
     return valid;
 }
+static BOOL PTMethodHasVoidBoolArgumentSignature(Method method) {
+    if (!method || method_getNumberOfArguments(method)!=3) return NO;
+    char *returnType=method_copyReturnType(method);
+    char *selfType=method_copyArgumentType(method,0);
+    char *selectorType=method_copyArgumentType(method,1);
+    char *argumentType=method_copyArgumentType(method,2);
+    BOOL valid=returnType && returnType[0]=='v' && returnType[1]=='\0' &&
+        selfType && selfType[0]=='@' && selfType[1]=='\0' &&
+        selectorType && selectorType[0]==':' && selectorType[1]=='\0' &&
+        argumentType && (argumentType[0]=='B' || argumentType[0]=='c') && argumentType[1]=='\0';
+    free(returnType);
+    free(selfType);
+    free(selectorType);
+    free(argumentType);
+    return valid;
+}
+static Method PTDirectMethod(Class cls, SEL selector) {
+    if (!cls || !selector) return NULL;
+    unsigned int count=0;
+    Method *methods=class_copyMethodList(cls,&count);
+    Method result=NULL;
+    for (unsigned int i=0;i<count;i++) if (method_getName(methods[i])==selector) { result=methods[i]; break; }
+    free(methods);
+    return result;
+}
 
 static void PTInstallProfileBackgroundGateHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("ABTestCodeGen");
     if (!cls) return;
-    unsigned int count=0;
-    Method *methods=class_copyMethodList(cls,&count);
-    Method allowMethod=NULL, enableMethod=NULL;
-    SEL allowSel=sel_registerName("profileBgInAllowList");
-    SEL enableSel=sel_registerName("profileEnableBg");
-    for (unsigned int i=0; i<count; i++) {
-        SEL selector=method_getName(methods[i]);
-        if (selector==allowSel) allowMethod=methods[i];
-        else if (selector==enableSel) enableMethod=methods[i];
-    }
-    free(methods);
+    Method allowMethod=PTDirectMethod(cls,sel_registerName("profileBgInAllowList"));
+    Method enableMethod=PTDirectMethod(cls,sel_registerName("profileEnableBg"));
     if (allowMethod && PTMethodHasSimpleSignature(allowMethod,'q') && !PTOriginalProfileBgAllowList) {
         PTOriginalProfileBgAllowList=(NSInteger(*)(id,SEL))method_setImplementation(allowMethod,(IMP)PTProfileBgAllowListHook);
         PTProfileBgAllowListInstalled=(PTOriginalProfileBgAllowList!=NULL);
@@ -66,9 +98,104 @@ static void PTInstallProfileBackgroundGateHooks(void) {
     }
 }
 
-@interface PTProfileBackgroundSettingsController : UITableViewController
+static char PTInboxWallpaperViewKey;
+static char PTInboxWallpaperPathKey;
+static char PTInboxOriginalScrollColorKey;
+static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
+    if (!view) return;
+    if ([view isKindOfClass:UIScrollView.class]) {
+        id saved=objc_getAssociatedObject(view,&PTInboxOriginalScrollColorKey);
+        if (clear) {
+            if (!saved) objc_setAssociatedObject(view,&PTInboxOriginalScrollColorKey,view.backgroundColor ?: NSNull.null,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            view.backgroundColor=UIColor.clearColor;
+        } else if (saved) {
+            view.backgroundColor=(saved==NSNull.null) ? nil : saved;
+            objc_setAssociatedObject(view,&PTInboxOriginalScrollColorKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    for (UIView *subview in view.subviews) PTSetScrollSurfaces(subview,clear);
+}
+static void PTApplyInboxWallpaper(UIViewController *controller) {
+    if (!PTIsTargetTikTokBuild() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKInboxWidgetViewController"] || !controller.isViewLoaded) return;
+    UIView *root=controller.view;
+    UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
+    if (!PTInboxWallpaperEnabled()) {
+        wallpaper.hidden=YES;
+        PTSetScrollSurfaces(root,NO);
+        return;
+    }
+    NSString *path=PTInboxWallpaperPath();
+    UIImage *image=wallpaper.image;
+    if (!wallpaper) {
+        wallpaper=[[UIImageView alloc] initWithFrame:root.bounds];
+        wallpaper.accessibilityIdentifier=@"TikTokTweakInboxWallpaper";
+        wallpaper.contentMode=UIViewContentModeScaleAspectFill;
+        wallpaper.clipsToBounds=YES;
+        wallpaper.userInteractionEnabled=NO;
+        wallpaper.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        objc_setAssociatedObject(controller,&PTInboxWallpaperViewKey,wallpaper,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [root insertSubview:wallpaper atIndex:0];
+    }
+    NSString *loadedPath=objc_getAssociatedObject(wallpaper,&PTInboxWallpaperPathKey);
+    if (!image || ![loadedPath isEqualToString:path]) {
+        wallpaper.image=[UIImage imageWithContentsOfFile:path];
+        objc_setAssociatedObject(wallpaper,&PTInboxWallpaperPathKey,path,OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    wallpaper.alpha=PTInboxWallpaperOpacity();
+    wallpaper.hidden=(wallpaper.image==nil);
+    if (wallpaper.superview!=root) [root insertSubview:wallpaper atIndex:0];
+    else [root sendSubviewToBack:wallpaper];
+    PTSetScrollSurfaces(root,YES);
+}
+
+static IMP PTOriginalInboxViewDidLoad=NULL;
+static IMP PTOriginalInboxViewDidAppear=NULL;
+static void PTInboxViewDidLoadHook(id self, SEL _cmd) {
+    if (PTOriginalInboxViewDidLoad) ((void(*)(id,SEL))PTOriginalInboxViewDidLoad)(self,_cmd);
+    PTApplyInboxWallpaper((UIViewController *)self);
+}
+static void PTInboxViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
+    if (PTOriginalInboxViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalInboxViewDidAppear)(self,_cmd,animated);
+    PTApplyInboxWallpaper((UIViewController *)self);
+}
+static void PTInstallInboxWallpaperHooks(void) {
+    if (!PTIsTargetTikTokBuild()) return;
+    Class cls=objc_getClass("TTKInboxWidgetViewController");
+    if (!cls) return;
+    SEL loadSelector=@selector(viewDidLoad);
+    SEL appearSelector=@selector(viewDidAppear:);
+    Method loadMethod=PTDirectMethod(cls,loadSelector);
+    Method appearMethod=PTDirectMethod(cls,appearSelector);
+    if (loadMethod && PTMethodHasSimpleSignature(loadMethod,'v') && !PTOriginalInboxViewDidLoad) {
+        PTOriginalInboxViewDidLoad=method_setImplementation(loadMethod,(IMP)PTInboxViewDidLoadHook);
+    }
+    if (appearMethod && PTMethodHasVoidBoolArgumentSignature(appearMethod) && !PTOriginalInboxViewDidAppear) {
+        PTOriginalInboxViewDidAppear=method_setImplementation(appearMethod,(IMP)PTInboxViewDidAppearHook);
+    }
+}
+static void PTVisitControllers(UIViewController *controller) {
+    if (!controller) return;
+    PTApplyInboxWallpaper(controller);
+    for (UIViewController *child in controller.childViewControllers) PTVisitControllers(child);
+    if (controller.presentedViewController) PTVisitControllers(controller.presentedViewController);
+    if ([controller isKindOfClass:UINavigationController.class]) PTVisitControllers(((UINavigationController *)controller).visibleViewController);
+    if ([controller isKindOfClass:UITabBarController.class]) PTVisitControllers(((UITabBarController *)controller).selectedViewController);
+}
+static void PTRefreshInboxWallpaperViews(void) {
+    dispatch_async(dispatch_get_main_queue(),^{
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) if (window.rootViewController) PTVisitControllers(window.rootViewController);
+        }
+    });
+}
+
+@interface PTProfileBackgroundSettingsController : UITableViewController <PHPickerViewControllerDelegate>
 - (void)close;
 - (void)gateChanged:(UISwitch *)sender;
+- (void)chooseInboxWallpaper;
+- (void)removeInboxWallpaper;
+- (void)wallpaperOpacityChanged:(UISlider *)sender;
 @end
 
 @interface PTManager : NSObject
@@ -84,7 +211,8 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     PTInstallProfileBackgroundGateHooks();
-    self.title=@"Profile background";
+    PTInstallInboxWallpaperHooks();
+    self.title=@"TikTokTweak settings";
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=64;
@@ -95,36 +223,107 @@ static void PTInstallProfileBackgroundGateHooks(void) {
     if (nav && nav.viewControllers.firstObject!=self) [nav popViewControllerAnimated:YES];
     else [nav dismissViewControllerAnimated:YES completion:nil];
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 1; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : 1; }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section==0 ? @"TikTok's profile-background editor" : @"How to try it";
+    if (section==0) return @"TikTok profile background";
+    if (section==1) return @"Inbox wallpaper";
+    return @"Scope and use";
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==0) return @"This only changes two local UI gates. It does not grant account access or change TikTok's server settings.";
-    return @"After turning this on, go to TikTok Profile → Edit profile and look for TikTok's own background option. If it remains absent while both local hooks are active, TikTok has not made the native editor available to this account/build. TikTok controls whether it appears and whether a save is accepted.";
+    if (section==0) return @"This switch changes two local TikTok UI gates only. TikTok controls account eligibility and whether a save is accepted.";
+    if (section==1) return @"Inbox wallpaper is stored on this device and shown behind the main Inbox list in TikTok 47.6.0 build 476038. It is not uploaded or synced, and it does not change individual chat wallpapers.";
+    return @"Choose an image, then open TikTok's Inbox tab. Use the slider to balance the wallpaper against text and controls. Removing it restores the normal Inbox background.";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    static NSString *identifier=@"PTProfileBackgroundGateCell";
+    NSString *identifier=[NSString stringWithFormat:@"PTSettings-%ld-%ld",(long)indexPath.section,(long)indexPath.row];
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:identifier];
     if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
+    cell.accessoryView=nil;
+    cell.accessoryType=UITableViewCellAccessoryNone;
+    cell.selectionStyle=UITableViewCellSelectionStyleDefault;
     if (indexPath.section==0) {
         cell.textLabel.text=@"Show profile-background option";
-        cell.detailTextLabel.text=!PTIsTargetTikTokBuild() ? @"Unavailable: requires TikTok 47.6.0 build 476038" : (PTProfileBackgroundHooksInstalled() ? @"Local UI hooks active • TikTok still controls account eligibility" : @"Local hooks not attached • native feature may remain unavailable");
+        cell.detailTextLabel.text=!PTIsTargetTikTokBuild() ? @"Unavailable: requires TikTok 47.6.0 build 476038" : (PTProfileBackgroundHooksInstalled() ? @"Local UI hooks active • TikTok controls account eligibility" : @"Local hooks not attached • native feature may remain unavailable");
         UISwitch *toggle=[UISwitch new];
         toggle.on=PTGateEnabled() && PTProfileBackgroundHooksInstalled();
         toggle.enabled=PTIsTargetTikTokBuild() && PTProfileBackgroundHooksInstalled();
         [toggle addTarget:self action:@selector(gateChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView=toggle;
         cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    } else if (indexPath.section==1 && indexPath.row==0) {
+        cell.textLabel.text=PTInboxWallpaperEnabled() ? @"Choose or replace wallpaper" : @"Choose Inbox wallpaper";
+        cell.detailTextLabel.text=PTInboxWallpaperEnabled() ? @"Image saved on this device" : @"Select an image from Photos";
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    } else if (indexPath.section==1 && indexPath.row==1) {
+        cell.textLabel.text=@"Wallpaper opacity";
+        cell.detailTextLabel.text=@"Lower opacity helps keep Inbox text readable";
+        UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(0,0,145,32)];
+        slider.minimumValue=.12f;
+        slider.maximumValue=.65f;
+        slider.value=(float)PTInboxWallpaperOpacity();
+        slider.enabled=PTInboxWallpaperEnabled();
+        [slider addTarget:self action:@selector(wallpaperOpacityChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=slider;
+        cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    } else if (indexPath.section==1) {
+        cell.textLabel.text=@"Remove Inbox wallpaper";
+        cell.detailTextLabel.text=PTInboxWallpaperEnabled() ? @"Delete the locally saved image" : @"No wallpaper is currently selected";
+        cell.textLabel.textColor=PTInboxWallpaperEnabled() ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
     } else {
-        cell.textLabel.text=@"Open TikTok Profile, then Edit profile. If the native background editor option appears, complete the selection and save inside TikTok.";
+        cell.textLabel.text=@"Applies to the Inbox list only";
+        cell.detailTextLabel.text=@"This is a local display customization, not a server-side TikTok setting.";
         cell.textLabel.numberOfLines=0;
-        cell.detailTextLabel.text=@"No custom uploader or route dispatch is included.";
-        cell.accessoryView=nil;
+        cell.detailTextLabel.numberOfLines=0;
         cell.selectionStyle=UITableViewCellSelectionStyleNone;
     }
     return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section==1 && indexPath.row==0) [self chooseInboxWallpaper];
+    else if (indexPath.section==1 && indexPath.row==2 && PTInboxWallpaperEnabled()) [self removeInboxWallpaper];
+}
+- (void)chooseInboxWallpaper {
+    if (!PTIsTargetTikTokBuild()) return;
+    PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init];
+    configuration.filter=[PHPickerFilter imagesFilter];
+    configuration.selectionLimit=1;
+    PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];
+    picker.delegate=self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSItemProvider *provider=results.firstObject.itemProvider;
+    if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return;
+    __weak typeof(self) weakSelf=self;
+    [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error) {
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (!image || error) return;
+            NSData *data=UIImageJPEGRepresentation(image,.90);
+            NSString *path=PTInboxWallpaperPath();
+            NSError *writeError=nil;
+            if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [weakSelf presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            [weakSelf.tableView reloadData];
+            PTRefreshInboxWallpaperViews();
+        });
+    }];
+}
+- (void)removeInboxWallpaper {
+    NSString *path=PTInboxWallpaperPath();
+    if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    [self.tableView reloadData];
+    PTRefreshInboxWallpaperViews();
+}
+- (void)wallpaperOpacityChanged:(UISlider *)sender {
+    [NSUserDefaults.standardUserDefaults setDouble:sender.value forKey:PTInboxWallpaperOpacityKey];
+    PTRefreshInboxWallpaperViews();
 }
 - (void)gateChanged:(UISwitch *)sender {
     if (!PTIsTargetTikTokBuild() || !PTProfileBackgroundHooksInstalled()) { sender.on=NO; PTSetGateEnabled(NO); return; }
@@ -136,6 +335,7 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
 - (void)openSettings {
     PTInstallProfileBackgroundGateHooks();
+    PTInstallInboxWallpaperHooks();
     UIViewController *top=PTTop();
     if (!top || ![self isSettingsController:top]) return;
     PTProfileBackgroundSettingsController *controller=[[PTProfileBackgroundSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -153,9 +353,9 @@ static void PTInstallProfileBackgroundGateHooks(void) {
     if (!page || ![self isSettingsController:top]) { [self.settingsEntry removeFromSuperview]; return; }
     if (!self.settingsEntry) {
         self.settingsEntry=[UIButton buttonWithType:UIButtonTypeSystem];
-        self.settingsEntry.accessibilityIdentifier=@"TikTokProfileBackgroundSettingsEntry";
+        self.settingsEntry.accessibilityIdentifier=@"TikTokTweakSettingsEntry";
         UIButtonConfiguration *row=[UIButtonConfiguration plainButtonConfiguration];
-        row.title=@"Profile background";
+        row.title=@"TikTokTweak settings";
         row.image=[UIImage systemImageNamed:@"chevron.right"];
         row.imagePlacement=NSDirectionalRectEdgeTrailing;
         row.contentInsets=NSDirectionalEdgeInsetsMake(0,16,0,16);
@@ -208,11 +408,18 @@ static UIViewController *PTTop(void) {
     }
     return controller;
 }
-static void PTRefresh(void) { dispatch_async(dispatch_get_main_queue(),^{ [PTManager.shared refresh]; }); }
+static void PTRefresh(void) {
+    dispatch_async(dispatch_get_main_queue(),^{
+        PTInstallInboxWallpaperHooks();
+        [PTManager.shared refresh];
+        PTRefreshInboxWallpaperViews();
+    });
+}
 static IMP PTOriginalViewDidAppear=NULL;
 static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated) {
     if (PTOriginalViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalViewDidAppear)(self,_cmd,animated);
     PTInstallProfileBackgroundGateHooks();
+    PTInstallInboxWallpaperHooks();
     PTRefresh();
 }
 static void PTInstallViewDidAppearHook(void) {
@@ -222,11 +429,13 @@ static void PTInstallViewDidAppearHook(void) {
 %ctor {
     @autoreleasepool {
         PTInstallProfileBackgroundGateHooks();
+        PTInstallInboxWallpaperHooks();
         PTInstallViewDidAppearHook();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTInstallProfileBackgroundGateHooks();
+            PTInstallInboxWallpaperHooks();
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallInboxWallpaperHooks(); PTRefresh(); });
     }
 }

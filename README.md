@@ -1,19 +1,21 @@
-# TikTokTweak — native profile-background option
+# TikTokTweak — local Inbox wallpaper and profile-background gate
 
-This arm64 Theos tweak targets TikTok iOS 47.6.0, build 476038. It keeps `%ctor`, uses guarded `method_setImplementation` wrappers, and has no Logos `%hook` blocks.
+This arm64 Theos tweak targets TikTok iOS 47.6.0, build 476038. It keeps `%ctor`, uses guarded runtime `method_setImplementation` wrappers, and contains no Logos `%hook` blocks.
 
-## What it does
+## Inbox wallpaper
 
-The Settings and privacy screen gets one Profile background entry. Its UIKit screen has one switch for TikTok's local `ABTestCodeGen -profileBgInAllowList` and `-profileEnableBg` UI gates. The switch is off by default. The wrappers are installed only for bundle `com.zhiliaoapp.musically`, version `47.6.0`, build `476038`, and methods with the expected return types and two-argument Objective-C signatures; argument-offset formatting no longer causes the signature check to fail. The screen reports whether both wrappers installed. When the switch is off, calls return TikTok's original values.
+The Settings and privacy screen has a TikTokTweak settings entry. Choose **Inbox wallpaper** and pick one still image from Photos. The tweak copies the selected image into TikTok's local Documents directory and places it behind the main Inbox page hosted by `TTKInboxWidgetViewController`. A slider adjusts opacity. Removing the image restores the original scroll-view background colors.
 
-After enabling it, go to TikTok Profile → Edit profile and look for TikTok's own profile-background option. The tweak does not dispatch an unverified internal route, add an upload endpoint, or fabricate server responses. TikTok's server remains authoritative.
+This feature is local to the installed app on this device. It is not uploaded or synced to TikTok, does not alter individual DM/chat wallpapers, and does not change what other users see. The view hook is installed only for TikTok 47.6.0 build 476038 and only on the version-matched Inbox host class. The picker uses `PHPickerViewController` and requests images only; it does not request broad Photos-library access.
 
-## What has not been verified
+## Profile-background option
 
-This is a local UI-gate change, not a server-side feature. The user reports that the background option did not appear on an account that did not already have it. That demonstrates the previous build did not produce the desired result; it does not establish whether the local hooks installed, because the previous signature check compared the entire encoding string exactly. This revision fixes that check and exposes installation status, but its device behavior has not yet been tested. TikTok's acceptance of a save and cross-account visibility remain unverified. GIF support is also unverified; do not assume it works.
+The same settings screen retains a switch for TikTok's local `ABTestCodeGen -profileBgInAllowList` and `-profileEnableBg` UI gates. The switch is off by default. Wrappers are installed only for bundle `com.zhiliaoapp.musically`, version `47.6.0`, build `476038`, and methods with the expected return types and two-argument Objective-C signatures. TikTok's server still controls account eligibility and whether a save is accepted. The tweak does not implement a local-video profile-background uploader.
 
-The Profile background entry is attached by the tweak to the detected Settings and privacy page. It is not inserted into TikTok's private settings data source. Maps, FYP overlays, local banner mockups, and unrelated utility features are absent from this version.
+## Limitations and testing
 
-## Build and test
+The Inbox wallpaper has not yet been tested on-device. The class dump identifies `TTKInboxWidgetViewController` as TikTok's Inbox host, but the actual rendered appearance, opacity, and compatibility with all Inbox subviews must be checked in ESign on the exact app build. Opaque Inbox cards may cover parts of the image; this feature does not modify message-cell content or guarantee every pixel appears beneath every component.
 
-GitHub Actions builds the dylib/package only. A successful CI run is not an on-device or server-visibility test. ESign injection/signing, opening the editor, saving through TikTok, and checking visibility from another account must be tested separately on the exact TikTok build.
+A successful CI build is not an on-device test. Verify the picker, Inbox display, opacity slider, removal, and reopening behavior on the target build. Confirm profile-background UI-gate behavior separately; its device and server acceptance remain unverified.
+
+Maps, FYP overlays, region spoofing, local banner mockups, and unrelated utility features are absent.
