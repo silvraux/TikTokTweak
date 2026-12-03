@@ -87,7 +87,7 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
     [self.mapView removeAnnotations:self.mapView.annotations];
     MKPointAnnotation *pin = [[MKPointAnnotation alloc] init];
     pin.coordinate = center;
-    pin.title = @"Spoofed Pin";
+    pin.title = @"Saved Pin";
     [self.mapView addAnnotation:pin];
 
     self.coordLabel.text = [NSString stringWithFormat:@"Saved: %.4f, %.4f", center.latitude, center.longitude];
@@ -100,53 +100,7 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
 @end
 
 // ==========================================
-// 2. SAFE REGION SPOOFING (NSLocale ONLY)
-// ==========================================
-%hook NSLocale
-- (NSString *)countryCode {
-    if (GetPrefBool(@"st_region_enabled", NO)) {
-        return GetPrefString(@"st_country_code", @"SG");
-    }
-    return %orig;
-}
-- (NSString *)regionCode {
-    if (GetPrefBool(@"st_region_enabled", NO)) {
-        return GetPrefString(@"st_country_code", @"SG");
-    }
-    return %orig;
-}
-%end
-
-// ==========================================
-// 3. OPTIONAL GPS SPOOF FROM OPENSTREETMAP PIN
-// ==========================================
-%hook CLLocation
-- (CLLocationCoordinate2D)coordinate {
-    if (GetPrefBool(@"st_spoof_gps", NO)) {
-        double lat = [[NSUserDefaults standardUserDefaults] doubleForKey:@"st_lat"];
-        double lon = [[NSUserDefaults standardUserDefaults] doubleForKey:@"st_lon"];
-        if (lat != 0.0 || lon != 0.0) {
-            return CLLocationCoordinate2DMake(lat, lon);
-        }
-    }
-    return %orig;
-}
-%end
-
-// ==========================================
-// 4. ANTI-SCREENSHOT & RECORDING BYPASS
-// ==========================================
-%hook UIScreen
-- (BOOL)isCaptured {
-    if (GetPrefBool(@"st_anti_ss", YES)) {
-        return NO;
-    }
-    return %orig;
-}
-%end
-
-// ==========================================
-// 5. IN-APP SETTINGS MENU (3-FINGER TAP ANYWHERE)
+// 2. IN-APP SETTINGS MENU (3-FINGER TAP ANYWHERE)
 // ==========================================
 static UIViewController *TopMostViewController(void) {
     UIWindow *keyWindow = nil;
@@ -170,13 +124,13 @@ static void ShowSilvrauxMenu(void) {
 
     BOOL regionOn = GetPrefBool(@"st_region_enabled", NO);
     NSString *code = GetPrefString(@"st_country_code", @"SG");
-    BOOL antiSS = GetPrefBool(@"st_anti_ss", YES);
     BOOL gpsOn = GetPrefBool(@"st_spoof_gps", NO);
+    double lat = [[NSUserDefaults standardUserDefaults] doubleForKey:@"st_lat"];
+    double lon = [[NSUserDefaults standardUserDefaults] doubleForKey:@"st_lon"];
 
-    NSString *statusMsg = [NSString stringWithFormat:@"Region Spoof: %@ (%@)\nAnti-Screenshot: %@ | OSM GPS Pin: %@",
+    NSString *statusMsg = [NSString stringWithFormat:@"Region Flag: %@ (%@)\nOSM Pin: %@ (%.2f, %.2f)",
                            regionOn ? @"ON" : @"OFF", code,
-                           antiSS ? @"ON" : @"OFF",
-                           gpsOn ? @"ON" : @"OFF"];
+                           gpsOn ? @"ON" : @"OFF", lat, lon];
 
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Silvraux TikTokTweak"
                                                                    message:statusMsg
@@ -188,45 +142,49 @@ static void ShowSilvrauxMenu(void) {
         [topVC presentViewController:mapVC animated:YES completion:nil];
     }]];
 
-    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📍 Toggle OSM GPS Pin (%@)", gpsOn ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📍 Toggle OSM Pin (%@)", gpsOn ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [[NSUserDefaults standardUserDefaults] setBool:!gpsOn forKey:@"st_spoof_gps"];
     }]];
 
-    [sheet addAction:[UIAlertAction actionWithTitle:@"🌍 Change Spoof Region (SG / GB / BR / US / OFF)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [sheet addAction:[UIAlertAction actionWithTitle:@"🌍 Set App Region Override (SG / GB / BR / US / OFF)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         UIAlertController *regAlert = [UIAlertController alertControllerWithTitle:@"Select Region (Restart App After)"
-                                                                          message:@"SG & GB often unlock Profile Banner & Inbox Background rollouts."
+                                                                          message:@"Sets AppleLanguages & country override safely without hooking NSLocale."
                                                                    preferredStyle:UIAlertControllerStyleAlert];
         for (NSString *c in @[@"SG", @"GB", @"BR", @"JP", @"US"]) {
             [regAlert addAction:[UIAlertAction actionWithTitle:c style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
                 [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"st_region_enabled"];
                 [[NSUserDefaults standardUserDefaults] setObject:c forKey:@"st_country_code"];
+                NSString *langRegion = [NSString stringWithFormat:@"en_%@", c];
+                [[NSUserDefaults standardUserDefaults] setObject:@[langRegion] forKey:@"AppleLanguages"];
+                [[NSUserDefaults standardUserDefaults] synchronize];
             }]];
         }
-        [regAlert addAction:[UIAlertAction actionWithTitle:@"Disable Region Spoof" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [regAlert addAction:[UIAlertAction actionWithTitle:@"Disable Region Override" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
             [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"st_region_enabled"];
+            [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"AppleLanguages"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
         }]];
         [regAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
         [topVC presentViewController:regAlert animated:YES completion:nil];
     }]];
 
-    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📸 Anti-Screenshot / Recording (%@)", antiSS ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-[[NSUserDefaults standardUserDefaults] setBool:!antiSS forKey:@"st_anti_ss"];
-}]];
-[sheet addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
-[topVC presentViewController:sheet animated:YES completion:nil];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [topVC presentViewController:sheet animated:YES completion:nil];
 }
+
 %hook UIWindow
 - (void)becomeKeyWindow {
-%orig;
-static dispatch_once_t onceToken;
-dispatch_once(&onceToken, ^{
-UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSilvrauxMenuTap)];
-threeFingerTap.numberOfTouchesRequired = 3;
-[self addGestureRecognizer:threeFingerTap];
-});
+    %orig;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSilvrauxMenuTap)];
+        threeFingerTap.numberOfTouchesRequired = 3;
+        [self addGestureRecognizer:threeFingerTap];
+    });
 }
+
 %new
 - (void)handleSilvrauxMenuTap {
-ShowSilvrauxMenu();
+    ShowSilvrauxMenu();
 }
 %end
