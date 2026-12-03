@@ -24,8 +24,11 @@ jobs:
         run: |
           make clean package FINALPACKAGE=1
           mkdir -p output
-          find .theos -name "*.dylib" -exec cp {} output/ \;
-          find packages -name "*.deb" -exec cp {} output/ \;
+          dpkg-deb -x packages/*.deb output/extracted
+          find output/extracted -name "*.dylib" -exec cp {} output/ \;
+          cp packages/*.deb output/
+          rm -rf output/extracted
+          ls -la output/
 
       - name: Upload Compiled Dylib
         uses: actions/upload-artifact@v4
