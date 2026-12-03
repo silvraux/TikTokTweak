@@ -8,6 +8,6 @@ TWEAK_NAME = TikTokTweak
 
 TikTokTweak_FILES = Tweak.x
 TikTokTweak_CFLAGS = -fobjc-arc
-TikTokTweak_FRAMEWORKS = UIKit Foundation MapKit CoreLocation CoreTelephony
+TikTokTweak_FRAMEWORKS = UIKit Foundation
 
 include $(THEOS_MAKE_PATH)/tweak.mk
