@@ -1,6 +1,4 @@
 #import <UIKit/UIKit.h>
-#import <MapKit/MapKit.h>
-#import <CoreLocation/CoreLocation.h>
 
 static BOOL GetPrefBool(NSString *key, BOOL defaultVal) {
     id val = [[NSUserDefaults standardUserDefaults] objectForKey:key];
@@ -12,96 +10,6 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
     return val.length > 0 ? val : defaultVal;
 }
 
-// ==========================================
-// 1. OPENSTREETMAP INTERACTIVE VIEWER
-// ==========================================
-@interface SilvrauxOSMViewController : UIViewController <MKMapViewDelegate>
-@property (nonatomic, strong) MKMapView *mapView;
-@property (nonatomic, strong) UILabel *coordLabel;
-@end
-
-@implementation SilvrauxOSMViewController
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = [UIColor systemBackgroundColor];
-
-    self.mapView = [[MKMapView alloc] initWithFrame:self.view.bounds];
-    self.mapView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.mapView.delegate = self;
-    [self.view addSubview:self.mapView];
-
-    MKTileOverlay *osmOverlay = [[MKTileOverlay alloc] initWithURLTemplate:@"https://openstreetmap.org{z}/{x}/{y}.png"];
-    osmOverlay.canReplaceMapContent = YES;
-    [self.mapView addOverlay:osmOverlay level:MKOverlayLevelAboveLabels];
-
-    UIView *topBar = [[UIView alloc] initWithFrame:CGRectMake(16, 54, self.view.bounds.size.width - 32, 50)];
-    topBar.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.8];
-    topBar.layer.cornerRadius = 14;
-    topBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.view addSubview:topBar];
-
-    UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    closeBtn.frame = CGRectMake(12, 5, 70, 40);
-    [closeBtn setTitle:@"Close" forState:UIControlStateNormal];
-    [closeBtn setTitleColor:[UIColor systemRedColor] forState:UIControlStateNormal];
-    closeBtn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    [closeBtn addTarget:self action:@selector(closeMap) forControlEvents:UIControlEventTouchUpInside];
-    [topBar addSubview:closeBtn];
-
-    UIButton *pinBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    pinBtn.frame = CGRectMake(topBar.bounds.size.width - 125, 5, 115, 40);
-    pinBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    [pinBtn setTitle:@"Set Center Pin" forState:UIControlStateNormal];
-    [pinBtn setTitleColor:[UIColor systemGreenColor] forState:UIControlStateNormal];
-    pinBtn.titleLabel.font = [UIFont boldSystemFontOfSize:14];
-    [pinBtn addTarget:self action:@selector(saveCenterLocation) forControlEvents:UIControlEventTouchUpInside];
-    [topBar addSubview:pinBtn];
-
-    self.coordLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, self.view.bounds.size.height - 90, self.view.bounds.size.width - 32, 40)];
-    self.coordLabel.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.75];
-    self.coordLabel.textColor = [UIColor whiteColor];
-    self.coordLabel.textAlignment = NSTextAlignmentCenter;
-    self.coordLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightMedium];
-    self.coordLabel.layer.cornerRadius = 10;
-    self.coordLabel.clipsToBounds = YES;
-    self.coordLabel.text = @"OpenStreetMap • Pan & Tap 'Set Center Pin'";
-    self.coordLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
-    [self.view addSubview:self.coordLabel];
-}
-
-- (MKOverlayRenderer *)mapView:(MKMapView *)mapView rendererForOverlay:(id<MKOverlay>)overlay {
-    if ([overlay isKindOfClass:[MKTileOverlay class]]) {
-        return [[MKTileOverlayRenderer alloc] initWithTileOverlay:overlay];
-    }
-    return nil;
-}
-
-- (void)saveCenterLocation {
-    CLLocationCoordinate2D center = self.mapView.centerCoordinate;
-    [[NSUserDefaults standardUserDefaults] setDouble:center.latitude forKey:@"st_lat"];
-    [[NSUserDefaults standardUserDefaults] setDouble:center.longitude forKey:@"st_lon"];
-    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"st_spoof_gps"];
-    [[NSUserDefaults standardUserDefaults] synchronize];
-
-    [self.mapView removeAnnotations:self.mapView.annotations];
-    MKPointAnnotation *pin = [[MKPointAnnotation alloc] init];
-    pin.coordinate = center;
-    pin.title = @"Saved Pin";
-    [self.mapView addAnnotation:pin];
-
-    self.coordLabel.text = [NSString stringWithFormat:@"Saved: %.4f, %.4f", center.latitude, center.longitude];
-}
-
-- (void)closeMap {
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-
-@end
-
-// ==========================================
-// 2. IN-APP SETTINGS MENU (3-FINGER TAP ANYWHERE)
-// ==========================================
 static UIViewController *TopMostViewController(void) {
     UIWindow *keyWindow = nil;
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
@@ -124,31 +32,17 @@ static void ShowSilvrauxMenu(void) {
 
     BOOL regionOn = GetPrefBool(@"st_region_enabled", NO);
     NSString *code = GetPrefString(@"st_country_code", @"SG");
-    BOOL gpsOn = GetPrefBool(@"st_spoof_gps", NO);
-    double lat = [[NSUserDefaults standardUserDefaults] doubleForKey:@"st_lat"];
-    double lon = [[NSUserDefaults standardUserDefaults] doubleForKey:@"st_lon"];
 
-    NSString *statusMsg = [NSString stringWithFormat:@"Region Flag: %@ (%@)\nOSM Pin: %@ (%.2f, %.2f)",
-                           regionOn ? @"ON" : @"OFF", code,
-                           gpsOn ? @"ON" : @"OFF", lat, lon];
+    NSString *statusMsg = [NSString stringWithFormat:@"Region Override: %@ (%@)",
+                           regionOn ? @"ON" : @"OFF", code];
 
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Silvraux TikTokTweak"
                                                                    message:statusMsg
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
 
-    [sheet addAction:[UIAlertAction actionWithTitle:@"🗺️ Open Free OpenStreetMap" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        SilvrauxOSMViewController *mapVC = [[SilvrauxOSMViewController alloc] init];
-        mapVC.modalPresentationStyle = UIModalPresentationFullScreen;
-        [topVC presentViewController:mapVC animated:YES completion:nil];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📍 Toggle OSM Pin (%@)", gpsOn ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [[NSUserDefaults standardUserDefaults] setBool:!gpsOn forKey:@"st_spoof_gps"];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"🌍 Set App Region Override (SG / GB / BR / US / OFF)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [sheet addAction:[UIAlertAction actionWithTitle:@"🌍 Set App Region Override (SG / GB / BR / JP / US / OFF)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         UIAlertController *regAlert = [UIAlertController alertControllerWithTitle:@"Select Region (Restart App After)"
-                                                                          message:@"Sets AppleLanguages & country override safely without hooking NSLocale."
+                                                                          message:@"Sets per-app AppleLanguages country override safely."
                                                                    preferredStyle:UIAlertControllerStyleAlert];
         for (NSString *c in @[@"SG", @"GB", @"BR", @"JP", @"US"]) {
             [regAlert addAction:[UIAlertAction actionWithTitle:c style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
