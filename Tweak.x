@@ -341,7 +341,8 @@ static void GrabStrings(UIView *v, NSMutableArray *arr) {
             UIGraphicsEndImageContext();
             self.emitter.emitterCells = @[c];
         }
-        if (!self.emitter.superview) [w.layer addSublayer:self.emitter];
+        if (!self.emitter.superlayer) [w.layer addSublayer:self.emitter];
+
     } else { [self.emitter removeFromSuperlayer]; self.emitter = nil; }
 
     w.layer.borderWidth = GetB(@"st_neon_border", NO) ? 2.5 : 0.0;
