@@ -1,9 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <MapKit/MapKit.h>
 #import <CoreLocation/CoreLocation.h>
-#import <CoreTelephony/CTCarrier.h>
 
-// Helper to read/write saved settings
 static BOOL GetPrefBool(NSString *key, BOOL defaultVal) {
     id val = [[NSUserDefaults standardUserDefaults] objectForKey:key];
     return val ? [val boolValue] : defaultVal;
@@ -33,12 +31,10 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
     self.mapView.delegate = self;
     [self.view addSubview:self.mapView];
 
-    // Load Free OpenStreetMap Tiles
     MKTileOverlay *osmOverlay = [[MKTileOverlay alloc] initWithURLTemplate:@"https://openstreetmap.org{z}/{x}/{y}.png"];
     osmOverlay.canReplaceMapContent = YES;
     [self.mapView addOverlay:osmOverlay level:MKOverlayLevelAboveLabels];
 
-    // Top Close & Save Pin Bar
     UIView *topBar = [[UIView alloc] initWithFrame:CGRectMake(16, 54, self.view.bounds.size.width - 32, 50)];
     topBar.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.8];
     topBar.layer.cornerRadius = 14;
@@ -104,7 +100,7 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
 @end
 
 // ==========================================
-// 2. REGION & CARRIER SPOOFING
+// 2. SAFE REGION SPOOFING (NSLocale ONLY)
 // ==========================================
 %hook NSLocale
 - (NSString *)countryCode {
@@ -116,15 +112,6 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
 - (NSString *)regionCode {
     if (GetPrefBool(@"st_region_enabled", NO)) {
         return GetPrefString(@"st_country_code", @"SG");
-    }
-    return %orig;
-}
-%end
-
-%hook CTCarrier
-- (NSString *)isoCountryCode {
-    if (GetPrefBool(@"st_region_enabled", NO)) {
-        return [GetPrefString(@"st_country_code", @"SG") lowercaseString];
     }
     return %orig;
 }
@@ -159,26 +146,7 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
 %end
 
 // ==========================================
-// 5. ANONYMOUS STORY / PROFILE VIEW GUARDS
-// ==========================================
-%group TikTokInternalHooks
-%hook AWEStoryViewModel
-- (void)markStoryAsViewed:(id)arg1 {
-    if (GetPrefBool(@"st_anon_story", YES)) return;
-    %orig;
-}
-%end
-
-%hook AWEUserProfileViewController
-- (void)reportProfileView {
-    if (GetPrefBool(@"st_anon_profile", YES)) return;
-    %orig;
-}
-%end
-%end
-
-// ==========================================
-// 6. IN-APP SETTINGS MENU (3-FINGER TAP ANYWHERE)
+// 5. IN-APP SETTINGS MENU (3-FINGER TAP ANYWHERE)
 // ==========================================
 static UIViewController *TopMostViewController(void) {
     UIWindow *keyWindow = nil;
@@ -202,15 +170,11 @@ static void ShowSilvrauxMenu(void) {
 
     BOOL regionOn = GetPrefBool(@"st_region_enabled", NO);
     NSString *code = GetPrefString(@"st_country_code", @"SG");
-    BOOL anonStory = GetPrefBool(@"st_anon_story", YES);
-    BOOL anonProfile = GetPrefBool(@"st_anon_profile", YES);
     BOOL antiSS = GetPrefBool(@"st_anti_ss", YES);
     BOOL gpsOn = GetPrefBool(@"st_spoof_gps", NO);
 
-    NSString *statusMsg = [NSString stringWithFormat:@"Region Spoof: %@ (%@)\nAnon Story: %@ | Anon Profile: %@\nAnti-Screenshot: %@ | OSM GPS Pin: %@",
+    NSString *statusMsg = [NSString stringWithFormat:@"Region Spoof: %@ (%@)\nAnti-Screenshot: %@ | OSM GPS Pin: %@",
                            regionOn ? @"ON" : @"OFF", code,
-                           anonStory ? @"ON" : @"OFF",
-                           anonProfile ? @"ON" : @"OFF",
                            antiSS ? @"ON" : @"OFF",
                            gpsOn ? @"ON" : @"OFF"];
 
@@ -218,19 +182,16 @@ static void ShowSilvrauxMenu(void) {
                                                                    message:statusMsg
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
 
-    // Open Free OpenStreetMap Viewer
     [sheet addAction:[UIAlertAction actionWithTitle:@"🗺️ Open Free OpenStreetMap" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         SilvrauxOSMViewController *mapVC = [[SilvrauxOSMViewController alloc] init];
         mapVC.modalPresentationStyle = UIModalPresentationFullScreen;
         [topVC presentViewController:mapVC animated:YES completion:nil];
     }]];
 
-    // Toggle GPS Pin Spoof
     [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📍 Toggle OSM GPS Pin (%@)", gpsOn ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [[NSUserDefaults standardUserDefaults] setBool:!gpsOn forKey:@"st_spoof_gps"];
     }]];
 
-        // Region Spoofer Picker (Unlocks Profile Banner / Inbox Background flags)
     [sheet addAction:[UIAlertAction actionWithTitle:@"🌍 Change Spoof Region (SG / GB / BR / US / OFF)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         UIAlertController *regAlert = [UIAlertController alertControllerWithTitle:@"Select Region (Restart App After)"
                                                                           message:@"SG & GB often unlock Profile Banner & Inbox Background rollouts."
@@ -248,46 +209,24 @@ static void ShowSilvrauxMenu(void) {
         [topVC presentViewController:regAlert animated:YES completion:nil];
     }]];
 
-    // Toggle Anonymous Story View
-    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"👁️ Anonymous Story View (%@)", anonStory ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [[NSUserDefaults standardUserDefaults] setBool:!anonStory forKey:@"st_anon_story"];
-    }]];
-
-    // Toggle Anonymous Profile View
-    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"🕵️ Anonymous Profile View (%@)", anonProfile ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [[NSUserDefaults standardUserDefaults] setBool:!anonProfile forKey:@"st_anon_profile"];
-    }]];
-
-    // Toggle Anti-Screenshot
     [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📸 Anti-Screenshot / Recording (%@)", antiSS ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [[NSUserDefaults standardUserDefaults] setBool:!antiSS forKey:@"st_anti_ss"];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
-    [topVC presentViewController:sheet animated:YES completion:nil];
+[[NSUserDefaults standardUserDefaults] setBool:!antiSS forKey:@"st_anti_ss"];
+}]];
+[sheet addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+[topVC presentViewController:sheet animated:YES completion:nil];
 }
-
 %hook UIWindow
 - (void)becomeKeyWindow {
-    %orig;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSilvrauxMenuTap)];
-        threeFingerTap.numberOfTouchesRequired = 3;
-        [self addGestureRecognizer:threeFingerTap];
-    });
+%orig;
+static dispatch_once_t onceToken;
+dispatch_once(&onceToken, ^{
+UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSilvrauxMenuTap)];
+threeFingerTap.numberOfTouchesRequired = 3;
+[self addGestureRecognizer:threeFingerTap];
+});
 }
-
 %new
 - (void)handleSilvrauxMenuTap {
-    ShowSilvrauxMenu();
+ShowSilvrauxMenu();
 }
 %end
-
-%ctor {
-    %init;
-    if (objc_getClass("AWEStoryViewModel") || objc_getClass("AWEUserProfileViewController")) {
-        %init(TikTokInternalHooks);
-    }
-}
-
