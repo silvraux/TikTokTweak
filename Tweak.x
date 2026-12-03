@@ -176,8 +176,118 @@ static void GrabStrings(UIView *v, NSMutableArray *arr) {
     [card addSubview:self.scroll];
     [self reloadRows];
 }
-
 - (void)reloadRows {
+    for (UIView *v in self.scroll.subviews) [v removeFromSuperview];
+    NSString *t = GetS(@"st_menu_theme", @"White Sea Blue");
+    self.grad.colors = [self themeColors:t];
+    BOOL light = ([t isEqualToString:@"White Sea Blue"] || [t isEqualToString:@"Emerald Mint"] || [t isEqualToString:@"Sunset Rose"]);
+    UIColor *hc = light ? [UIColor colorWithRed:0.04 green:0.22 blue:0.34 alpha:1] : [UIColor whiteColor];
+    self.titleLbl.textColor = hc;
+    self.subLbl.text = [NSString stringWithFormat:@"Theme: %@ • Tap Any Row", t];
+    self.subLbl.textColor = [hc colorWithAlphaComponent:0.78];
+
+    NSArray *rows = @[
+        [NSString stringWithFormat:@"🎨 Change Menu Color (%@)", t],
+        @"🗺️ Open Free OpenStreetMap (Lag-Free)",
+        [NSString stringWithFormat:@"🌍 Region Override (%@ - %@)", GetB(@"st_region_enabled", NO)?@"ON":@"OFF", GetS(@"st_country_code", @"SG")],
+        [NSString stringWithFormat:@"💬 Comment Background (%@ - %@)", GetB(@"st_comment_bg", NO)?@"ON":@"OFF", GetS(@"st_comment_bg_color", @"Purple")],
+        [NSString stringWithFormat:@"❄️ Ambient Snow / Sparkles (%@)", GetB(@"st_particles", NO)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"🌈 Neon Edge Border Glow (%@)", GetB(@"st_neon_border", NO)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"⏱️ Watch-Time HUD Timer (%@)", GetB(@"st_watch_hud", NO)?@"ON":@"OFF"],
+        @"☀️ Toggle Max Screen Brightness",
+        [NSString stringWithFormat:@"🎞️ Video Playback Speed (%.2gx)", GetF(@"st_playback_rate", 1.0f)],
+        [NSString stringWithFormat:@"🖼️ Banner & Inbox BG Flags (%@)", GetB(@"st_unlock_banners", YES)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"👁️ Anonymous Story View (%@)", GetB(@"st_anon_story", YES)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"🕵️ Anonymous Profile View (%@)", GetB(@"st_anon_profile", YES)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"👻 Ghost DM Typing/Read (%@)", GetB(@"st_ghost_dm", YES)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"🧹 Clear Display Mode (%@)", GetB(@"st_clear_display", NO)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"⏩ Auto-Scroll Next Video (%@)", GetB(@"st_autoscroll", NO)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"🖤 OLED Pure Black Theme (%@)", GetB(@"st_oled_black", NO)?@"ON":@"OFF"],
+        @"📋 Copy Screen Bio / Visible Text",
+        [NSString stringWithFormat:@"📳 Taptic Haptic Feedback (%@)", GetB(@"st_haptics", YES)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"🔒 Face ID / Passcode Lock (%@)", GetB(@"st_faceid_lock", NO)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"📸 Block Screenshot Popups (%@)", GetB(@"st_no_ss_alert", YES)?@"ON":@"OFF"],
+        [NSString stringWithFormat:@"⚙️ Hide Top-Right Gear Icon (%@)", GetB(@"st_hide_gear", NO)?@"ON":@"OFF"]
+    ];
+
+    CGFloat y = 4, w = self.scroll.bounds.size.width;
+    for (NSInteger i = 0; i < rows.count; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        b.frame = CGRectMake(0, y, w, 46);
+        b.tag = i + 1;
+        b.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.62];
+        b.layer.cornerRadius = 13;
+        b.layer.borderWidth = 0.8;
+        b.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.25].CGColor;
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
+        [b setTitle:rows[i] forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+        [b addTarget:self action:@selector(tapRow:) forControlEvents:UIControlEventTouchUpInside];
+        [self.scroll addSubview:b];
+        y += 54;
+    }
+    self.scroll.contentSize = CGSizeMake(w, y + 10);
+}
+
+- (void)tapRow:(UIButton *)s {
+    if (GetB(@"st_haptics", YES)) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSInteger t = s.tag;
+    if (t == 1) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Menu Gradient Color" message:nil preferredStyle:UIAlertControllerStyleAlert];
+        for (NSString *c in @[@"White Sea Blue", @"Midnight Purple", @"Sunset Rose", @"Emerald Mint", @"OLED Black"])
+            [a addAction:[UIAlertAction actionWithTitle:c style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [ud setObject:c forKey:@"st_menu_theme"]; [self reloadRows]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    } else if (t == 2) {
+        ParallelOSMViewController *m = [[ParallelOSMViewController alloc] init];
+        m.modalPresentationStyle = UIModalPresentationFullScreen;
+        [self presentViewController:m animated:YES completion:nil];
+    } else if (t == 3) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Select Region (Restart TikTok After)" message:nil preferredStyle:UIAlertControllerStyleAlert];
+        for (NSString *c in @[@"SG", @"GB", @"BR", @"JP", @"US"])
+            [a addAction:[UIAlertAction actionWithTitle:c style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [ud setBool:YES forKey:@"st_region_enabled"]; [ud setObject:c forKey:@"st_country_code"]; [ud setObject:@[[NSString stringWithFormat:@"en_%@", c]] forKey:@"AppleLanguages"]; [self reloadRows]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Disable" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [ud setBool:NO forKey:@"st_region_enabled"]; [ud removeObjectForKey:@"AppleLanguages"]; [self reloadRows]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    } else if (t == 4) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Comment Background" message:nil preferredStyle:UIAlertControllerStyleAlert];
+        for (NSString *c in @[@"Purple", @"Crimson", @"Ocean", @"Emerald", @"OLED"])
+            [a addAction:[UIAlertAction actionWithTitle:c style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [ud setBool:YES forKey:@"st_comment_bg"]; [ud setObject:c forKey:@"st_comment_bg_color"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Turn OFF" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [ud setBool:NO forKey:@"st_comment_bg"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    } else if (t == 5) { [ud setBool:!GetB(@"st_particles", NO) forKey:@"st_particles"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }
+    else if (t == 6) { [ud setBool:!GetB(@"st_neon_border", NO) forKey:@"st_neon_border"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }
+    else if (t == 7) { [ud setBool:!GetB(@"st_watch_hud", NO) forKey:@"st_watch_hud"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }
+    else if (t == 8) {
+        ParallelManager *m = [ParallelManager shared];
+        if (m.savedBright < 0) { m.savedBright = [UIScreen mainScreen].brightness; [UIScreen mainScreen].brightness = 1.0; }
+        else { [UIScreen mainScreen].brightness = m.savedBright; m.savedBright = -1.0; }
+    } else if (t == 9) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Playback Speed" message:nil preferredStyle:UIAlertControllerStyleAlert];
+        for (NSNumber *r in @[@1.0, @1.25, @1.5, @2.0])
+            [a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%.2gx", r.floatValue] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [ud setFloat:r.floatValue forKey:@"st_playback_rate"]; [self reloadRows]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    } else if (t == 10) { [ud setBool:!GetB(@"st_unlock_banners", YES) forKey:@"st_unlock_banners"]; [self reloadRows]; }
+    else if (t == 11) { [ud setBool:!GetB(@"st_anon_story", YES) forKey:@"st_anon_story"]; [self reloadRows]; }
+    else if (t == 12) { [ud setBool:!GetB(@"st_anon_profile", YES) forKey:@"st_anon_profile"]; [self reloadRows]; }
+    else if (t == 13) { [ud setBool:!GetB(@"st_ghost_dm", YES) forKey:@"st_ghost_dm"]; [self reloadRows]; }
+    else if (t == 14) { [ud setBool:!GetB(@"st_clear_display", NO) forKey:@"st_clear_display"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }
+    else if (t == 15) { [ud setBool:!GetB(@"st_autoscroll", NO) forKey:@"st_autoscroll"]; [[ParallelManager shared] updateScrollTimer]; [self reloadRows]; }
+    else if (t == 16) { [ud setBool:!GetB(@"st_oled_black", NO) forKey:@"st_oled_black"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }
+    else if (t == 17) { NSMutableArray *l = [NSMutableArray array]; GrabStrings(ActiveWin(), l); [UIPasteboard generalPasteboard].string = [l componentsJoinedByString:@"\n"]; }
+    else if (t == 18) { [ud setBool:!GetB(@"st_haptics", YES) forKey:@"st_haptics"]; [self reloadRows]; }
+    else if (t == 19) { [ud setBool:!GetB(@"st_faceid_lock", NO) forKey:@"st_faceid_lock"]; [self reloadRows]; }
+    else if (t == 20) { [ud setBool:!GetB(@"st_no_ss_alert", YES) forKey:@"st_no_ss_alert"]; [self reloadRows]; }
+    else if (t == 21) { [ud setBool:!GetB(@"st_hide_gear", NO) forKey:@"st_hide_gear"]; [[ParallelManager shared] refreshEffects]; [self reloadRows]; }
+}
+- (void)closeMenu { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+@end
 @implementation ParallelManager
 + (instancetype)shared { static ParallelManager *i; static dispatch_once_t o; dispatch_once(&o, ^{ i = [ParallelManager new]; i.savedBright = -1; }); return i; }
 - (void)openMenu {
