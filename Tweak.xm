@@ -1,6 +1,5 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
-#import <string.h>
 #import <stdlib.h>
 
 static NSString * const PTGatePreferenceKey = @"pt_profile_bg_gate";
@@ -18,11 +17,28 @@ static BOOL PTIsTargetTikTokBuild(void) {
 
 static NSInteger (*PTOriginalProfileBgAllowList)(id,SEL)=NULL;
 static BOOL (*PTOriginalProfileEnableBg)(id,SEL)=NULL;
+static BOOL PTProfileBgAllowListInstalled=NO;
+static BOOL PTProfileEnableBgInstalled=NO;
+static BOOL PTProfileBackgroundHooksInstalled(void) { return PTProfileBgAllowListInstalled && PTProfileEnableBgInstalled; }
 static NSInteger PTProfileBgAllowListHook(id self, SEL _cmd) {
     return PTGateEnabled() ? 1 : (PTOriginalProfileBgAllowList ? PTOriginalProfileBgAllowList(self,_cmd) : 0);
 }
 static BOOL PTProfileEnableBgHook(id self, SEL _cmd) {
     return PTGateEnabled() ? YES : (PTOriginalProfileEnableBg ? PTOriginalProfileEnableBg(self,_cmd) : NO);
+}
+
+static BOOL PTMethodHasSimpleSignature(Method method, char returnCode) {
+    if (!method || method_getNumberOfArguments(method)!=2) return NO;
+    char *returnType=method_copyReturnType(method);
+    char *selfType=method_copyArgumentType(method,0);
+    char *selectorType=method_copyArgumentType(method,1);
+    BOOL valid=returnType && returnType[0]==returnCode && returnType[1]=='\0' &&
+        selfType && selfType[0]=='@' && selfType[1]=='\0' &&
+        selectorType && selectorType[0]==':' && selectorType[1]=='\0';
+    free(returnType);
+    free(selfType);
+    free(selectorType);
+    return valid;
 }
 
 static void PTInstallProfileBackgroundGateHooks(void) {
@@ -40,12 +56,14 @@ static void PTInstallProfileBackgroundGateHooks(void) {
         else if (selector==enableSel) enableMethod=methods[i];
     }
     free(methods);
-    const char *allowTypes=allowMethod ? method_getTypeEncoding(allowMethod) : NULL;
-    if (allowMethod && allowTypes && strcmp(allowTypes,"q@:")==0 && !PTOriginalProfileBgAllowList)
+    if (allowMethod && PTMethodHasSimpleSignature(allowMethod,'q') && !PTOriginalProfileBgAllowList) {
         PTOriginalProfileBgAllowList=(NSInteger(*)(id,SEL))method_setImplementation(allowMethod,(IMP)PTProfileBgAllowListHook);
-    const char *enableTypes=enableMethod ? method_getTypeEncoding(enableMethod) : NULL;
-    if (enableMethod && enableTypes && strcmp(enableTypes,"B@:")==0 && !PTOriginalProfileEnableBg)
+        PTProfileBgAllowListInstalled=(PTOriginalProfileBgAllowList!=NULL);
+    }
+    if (enableMethod && PTMethodHasSimpleSignature(enableMethod,'B') && !PTOriginalProfileEnableBg) {
         PTOriginalProfileEnableBg=(BOOL(*)(id,SEL))method_setImplementation(enableMethod,(IMP)PTProfileEnableBgHook);
+        PTProfileEnableBgInstalled=(PTOriginalProfileEnableBg!=NULL);
+    }
 }
 
 @interface PTProfileBackgroundSettingsController : UITableViewController
@@ -65,6 +83,7 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 @implementation PTProfileBackgroundSettingsController
 - (void)viewDidLoad {
     [super viewDidLoad];
+    PTInstallProfileBackgroundGateHooks();
     self.title=@"Profile background";
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
@@ -83,7 +102,7 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section==0) return @"This only changes two local UI gates. It does not grant account access or change TikTok's server settings.";
-    return @"After turning this on, go to TikTok Profile → Edit profile and look for TikTok's own background option. TikTok controls whether it appears and whether a save is accepted. Turn it off to restore TikTok's original local gate behavior.";
+    return @"After turning this on, go to TikTok Profile → Edit profile and look for TikTok's own background option. If it remains absent while both local hooks are active, TikTok has not made the native editor available to this account/build. TikTok controls whether it appears and whether a save is accepted.";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     static NSString *identifier=@"PTProfileBackgroundGateCell";
@@ -91,10 +110,10 @@ static void PTInstallProfileBackgroundGateHooks(void) {
     if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
     if (indexPath.section==0) {
         cell.textLabel.text=@"Show profile-background option";
-        cell.detailTextLabel.text=PTIsTargetTikTokBuild() ? @"Local UI override • TikTok 47.6.0 only" : @"Unavailable: requires TikTok 47.6.0 build 476038";
+        cell.detailTextLabel.text=!PTIsTargetTikTokBuild() ? @"Unavailable: requires TikTok 47.6.0 build 476038" : (PTProfileBackgroundHooksInstalled() ? @"Local UI hooks active • TikTok still controls account eligibility" : @"Local hooks not attached • native feature may remain unavailable");
         UISwitch *toggle=[UISwitch new];
-        toggle.on=PTGateEnabled();
-        toggle.enabled=PTIsTargetTikTokBuild();
+        toggle.on=PTGateEnabled() && PTProfileBackgroundHooksInstalled();
+        toggle.enabled=PTIsTargetTikTokBuild() && PTProfileBackgroundHooksInstalled();
         [toggle addTarget:self action:@selector(gateChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView=toggle;
         cell.selectionStyle=UITableViewCellSelectionStyleNone;
@@ -108,7 +127,7 @@ static void PTInstallProfileBackgroundGateHooks(void) {
     return cell;
 }
 - (void)gateChanged:(UISwitch *)sender {
-    if (!PTIsTargetTikTokBuild()) { sender.on=NO; return; }
+    if (!PTIsTargetTikTokBuild() || !PTProfileBackgroundHooksInstalled()) { sender.on=NO; PTSetGateEnabled(NO); return; }
     PTSetGateEnabled(sender.on);
 }
 @end
@@ -116,6 +135,7 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
 - (void)openSettings {
+    PTInstallProfileBackgroundGateHooks();
     UIViewController *top=PTTop();
     if (!top || ![self isSettingsController:top]) return;
     PTProfileBackgroundSettingsController *controller=[[PTProfileBackgroundSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
