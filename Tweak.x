@@ -10,15 +10,19 @@ static NSString *GetPrefString(NSString *key, NSString *defaultVal) {
     return val.length > 0 ? val : defaultVal;
 }
 
-static UIViewController *TopMostViewController(void) {
-    UIWindow *keyWindow = nil;
+static UIWindow *GetActiveWindow(void) {
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
         if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:[UIWindowScene class]]) {
             for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-                if (w.isKeyWindow) { keyWindow = w; break; }
+                if (w.isKeyWindow) return w;
             }
         }
     }
+    return nil;
+}
+
+static UIViewController *TopMostViewController(void) {
+    UIWindow *keyWindow = GetActiveWindow();
     UIViewController *top = keyWindow.rootViewController;
     while (top.presentedViewController) {
         top = top.presentedViewController;
@@ -26,7 +30,23 @@ static UIViewController *TopMostViewController(void) {
     return top;
 }
 
-static void ShowSilvrauxMenu(void) {
+@interface SilvrauxMenuHandler : NSObject
++ (instancetype)shared;
+- (void)showMenu;
+@end
+
+@implementation SilvrauxMenuHandler
+
++ (instancetype)shared {
+    static SilvrauxMenuHandler *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[SilvrauxMenuHandler alloc] init];
+    });
+    return instance;
+}
+
+- (void)showMenu {
     UIViewController *topVC = TopMostViewController();
     if (!topVC) return;
 
@@ -66,19 +86,20 @@ static void ShowSilvrauxMenu(void) {
     [topVC presentViewController:sheet animated:YES completion:nil];
 }
 
-%hook UIWindow
-- (void)becomeKeyWindow {
-    %orig;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSilvrauxMenuTap)];
-        threeFingerTap.numberOfTouchesRequired = 3;
-        [self addGestureRecognizer:threeFingerTap];
-    });
-}
+@end
 
-%new
-- (void)handleSilvrauxMenuTap {
-    ShowSilvrauxMenu();
+%ctor {
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+        UIWindow *win = GetActiveWindow();
+        if (win && win.tag != 998877) {
+            win.tag = 998877;
+            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[SilvrauxMenuHandler shared]
+                                                                                  action:@selector(showMenu)];
+            tap.numberOfTouchesRequired = 3;
+            [win addGestureRecognizer:tap];
+        }
+    }];
 }
-%end
