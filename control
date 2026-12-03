@@ -1,0 +1,9 @@
+Package: com.yourname.tiktoktweak
+Name: TikTokTweak
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Custom arm64 tweak for TikTok
+Maintainer: YourName
+Author: YourName
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000)
