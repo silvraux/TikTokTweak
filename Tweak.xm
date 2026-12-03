@@ -2,6 +2,8 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
+#import <string.h>
+#import <stdlib.h>
 
 static NSString * const PTKey = @"pt_";
 static NSString *K(NSString *s) { return [PTKey stringByAppendingString:s]; }
@@ -124,14 +126,14 @@ static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; r
  UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(18,10,width-70,32)]; title.text=@"Parallel IPA • Settings"; title.font=[UIFont systemFontOfSize:20 weight:UIFontWeightBold]; title.textColor=[UIColor colorWithRed:.03 green:.24 blue:.36 alpha:1]; [card addSubview:title]; UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem]; close.frame=CGRectMake(width-52,8,42,36); [close setTitle:@"✕" forState:UIControlStateNormal]; [close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside]; [card addSubview:close];
  self.search=[[UITextField alloc] initWithFrame:CGRectMake(14,48,width-28,38)]; self.search.borderStyle=UITextBorderStyleRoundedRect; self.search.placeholder=@"Search features"; self.search.clearButtonMode=UITextFieldViewModeWhileEditing; [self.search addTarget:self action:@selector(filter) forControlEvents:UIControlEventEditingChanged]; [card addSubview:self.search];
  self.scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(12,94,width-24,height-106)]; self.scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight; [card addSubview:self.scroll];
- self.items=@[@"1 • Choose inbox background image (local only)",@"2 • Preview / crop inbox image",@"3 • Wallpaper opacity preference",@"4 • Inbox / chat wallpaper preference",@"5 • Reset inbox image",@"6 • Story-ring color preference (not injected)",@"7 • TikTok-native profile-background flow status (not wired)",@"8 • GIF profile-background support (unverified)",@"9 • Banner styling status (no local overlay)",@"10 • Verified badge status (no local overlay)",@"11 • Inbox count status (no local overlay)",@"12 • Menu gradient preset",@"13 • Menu transparency",@"14 • Reorder menu options",@"15 • Search features (type above)",@"16 • Reduced motion preference",@"17 • Haptic feedback",@"18 • Brightness shortcut",@"19 • Export / import settings",@"20 • Reset local settings",@"21 • Integration diagnostics",@"22 • TikTok 47.6 compatibility status",@"23 • FYP overlay safety status",@"24 • Local region label",@"25 • Rare username suggestions (manual availability check)"];
+ self.items=@[@"1 • Choose inbox background image (local only)",@"2 • Preview / crop inbox image",@"3 • Wallpaper opacity preference",@"4 • Inbox / chat wallpaper preference",@"5 • Reset inbox image",@"6 • Story-ring color preference (not injected)",@"7 • Toggle TikTok 47.6 profile-background UI gate (local)",@"8 • GIF profile-background support (unverified)",@"9 • Banner styling status (no local overlay)",@"10 • Verified badge status (no local overlay)",@"11 • Inbox count status (no local overlay)",@"12 • Menu gradient preset",@"13 • Menu transparency",@"14 • Reorder menu options",@"15 • Search features (type above)",@"16 • Reduced motion preference",@"17 • Haptic feedback",@"18 • Brightness shortcut",@"19 • Export / import settings",@"20 • Reset local settings",@"21 • Integration diagnostics",@"22 • TikTok 47.6 compatibility status",@"23 • FYP overlay safety status",@"24 • Local region label",@"25 • Rare username suggestions (manual availability check)"];
  NSArray *savedOrder=[UD() arrayForKey:K(@"item_order")];
  if (savedOrder.count==self.items.count) { NSMutableArray *ordered=[NSMutableArray array]; for(NSNumber *n in savedOrder){NSInteger i=n.integerValue-1; if(i>=0 && i<self.items.count)[ordered addObject:self.items[i]];} if(ordered.count==self.items.count) self.items=ordered; }
  [self drawRows];
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)filter { [self drawRows]; }
-- (void)drawRows { for (UIView *v in self.scroll.subviews) [v removeFromSuperview]; NSString *q=self.search.text.lowercaseString?:@""; CGFloat y=0,w=self.scroll.bounds.size.width; NSInteger visible=0; for (NSInteger i=0;i<self.items.count;i++) { NSString *s=self.items[i]; if (q.length && [s.lowercaseString rangeOfString:q].location==NSNotFound) continue; UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem]; b.frame=CGRectMake(0,y,w,46); b.tag=[[[s componentsSeparatedByString:@" •"] firstObject] integerValue]; b.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft; b.titleLabel.numberOfLines=2; b.titleLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]; b.backgroundColor=[UIColor colorWithRed:.02 green:.28 blue:.4 alpha:.88]; b.layer.cornerRadius=11; [b setTitle:[NSString stringWithFormat:@"  %@",s] forState:UIControlStateNormal]; [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; [b addTarget:self action:@selector(select:) forControlEvents:UIControlEventTouchUpInside]; [self.scroll addSubview:b]; y+=52; visible++; } self.scroll.contentSize=CGSizeMake(w,MAX(y,self.scroll.bounds.size.height+1)); if (!visible) { UILabel *l=[[UILabel alloc] initWithFrame:CGRectMake(4,8,w-8,40)]; l.text=@"No matching feature"; [self.scroll addSubview:l]; } }
+- (void)drawRows { for (UIView *v in self.scroll.subviews) [v removeFromSuperview]; NSString *q=self.search.text.lowercaseString?:@""; CGFloat y=0,w=self.scroll.bounds.size.width; NSInteger visible=0; for (NSInteger i=0;i<self.items.count;i++) { NSString *s=self.items[i]; NSInteger row=[[[s componentsSeparatedByString:@" •"] firstObject] integerValue]; if(row==7) s=[NSString stringWithFormat:@"7 • Native editor UI gate: %@ (local)",B(@"profile_bg_gate",NO)?@"ON":@"OFF"]; if (q.length && [s.lowercaseString rangeOfString:q].location==NSNotFound) continue; UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem]; b.frame=CGRectMake(0,y,w,46); b.tag=row; b.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft; b.titleLabel.numberOfLines=2; b.titleLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]; b.backgroundColor=[UIColor colorWithRed:.02 green:.28 blue:.4 alpha:.88]; b.layer.cornerRadius=11; [b setTitle:[NSString stringWithFormat:@"  %@",s] forState:UIControlStateNormal]; [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; [b addTarget:self action:@selector(select:) forControlEvents:UIControlEventTouchUpInside]; [self.scroll addSubview:b]; y+=52; visible++; } self.scroll.contentSize=CGSizeMake(w,MAX(y,self.scroll.bounds.size.height+1)); if (!visible) { UILabel *l=[[UILabel alloc] initWithFrame:CGRectMake(4,8,w-8,40)]; l.text=@"No matching feature"; [self.scroll addSubview:l]; } }
 - (void)select:(UIButton *)sender {
  NSInteger n=sender.tag; NSUserDefaults *ud=UD(); PTManager *m=PTManager.shared; if (B(@"haptics",YES)) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
  switch(n) {
@@ -141,7 +143,7 @@ static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; r
  case 4: SB(@"separate_chat_preview",!B(@"separate_chat_preview",NO)); [self note:@"Preference saved locally. This build does not modify TikTok inbox or chat cells."]; break;
  case 5: [ud removeObjectForKey:K(@"inbox_image")]; SB(@"inbox_wallpaper_preview",NO); [m refresh]; [self note:@"Local wallpaper cleared."]; break;
  case 6: [self chooseRing]; break;
- case 7: [self note:@"Static inspection of TikTok 47.6.0 (build 476038) found its native profile-background editor, coordinator, edit request/result, service, and save-result path. This tweak does not dispatch into it: the aweme route is internal, and the initialized in-app router plus required UID/context have not been verified. No save or upload was performed; no custom upload endpoint is used."]; break;
+ case 7: { NSString *version=NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"]; NSString *build=NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"]; if(![version isEqualToString:@"47.6.0"] || ![build isEqualToString:@"476038"]) { [self note:@"The local UI-gate toggle is restricted to TikTok 47.6.0 build 476038. No change was made."]; break; } BOOL enabled=!B(@"profile_bg_gate",NO); SB(@"profile_bg_gate",enabled); [self drawRows]; [self note:enabled?@"The version-matched local UI gate is enabled. This does not grant account eligibility or change TikTok's server settings. Open TikTok Profile → Edit profile and use TikTok's own background editor if it appears. Whether TikTok accepts a save or displays it to other accounts is unverified.":@"The local UI-gate override is disabled; TikTok's original gate behavior is restored. No route was dispatched and no upload was performed."]; break; }
  case 8: [self note:@"GIF acceptance by TikTok's native iOS 47.6 picker is unverified. The inspected native flow covers image/video editing, but this tweak does not claim GIF support and does not simulate a server upload."]; break;
  case 9: [self note:@"The local banner styling controls were removed because they only changed an on-device overlay. No banner is drawn over the FYP."]; break;
  case 10: [self note:@"A verified-style badge cannot be made account-authentic by a local tweak. The local badge overlay has been removed."]; break;
@@ -193,6 +195,36 @@ static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; r
 - (void)resetSettings { UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Reset local settings?" message:@"This removes Parallel IPA preferences and the saved inbox image from this app's defaults." preferredStyle:UIAlertControllerStyleAlert]; [a addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x){for(NSString *k in [UD().dictionaryRepresentation.allKeys copy]) if([k hasPrefix:PTKey])[UD() removeObjectForKey:k]; [PTManager.shared refresh]; [self note:@"Local settings reset."];}]]; [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil]; }
 @end
 
+static NSInteger (*PTOriginalProfileBgAllowList)(id,SEL)=NULL;
+static BOOL (*PTOriginalProfileEnableBg)(id,SEL)=NULL;
+static NSInteger PTProfileBgAllowListHook(id self, SEL _cmd) { return B(@"profile_bg_gate",NO)?1:(PTOriginalProfileBgAllowList?PTOriginalProfileBgAllowList(self,_cmd):0); }
+static BOOL PTProfileEnableBgHook(id self, SEL _cmd) { return B(@"profile_bg_gate",NO)?YES:(PTOriginalProfileEnableBg?PTOriginalProfileEnableBg(self,_cmd):NO); }
+static BOOL PTIsTargetTikTokBuild(void) {
+ NSDictionary *info=NSBundle.mainBundle.infoDictionary;
+ return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.zhiliaoapp.musically"] && [info[@"CFBundleShortVersionString"] isEqualToString:@"47.6.0"] && [info[@"CFBundleVersion"] isEqualToString:@"476038"];
+}
+static void PTInstallProfileBackgroundGateHooks(void) {
+ if(!PTIsTargetTikTokBuild()) return;
+ Class cls=objc_getClass("ABTestCodeGen");
+ if(!cls) return;
+ unsigned int methodCount=0;
+ Method *methods=class_copyMethodList(cls,&methodCount);
+ Method allowMethod=NULL, enableMethod=NULL;
+ SEL allowSel=sel_registerName("profileBgInAllowList");
+ SEL enableSel=sel_registerName("profileEnableBg");
+ for(unsigned int i=0;i<methodCount;i++) {
+  SEL selector=method_getName(methods[i]);
+  if(selector==allowSel) allowMethod=methods[i];
+  else if(selector==enableSel) enableMethod=methods[i];
+ }
+ free(methods);
+ const char *allowTypes=allowMethod?method_getTypeEncoding(allowMethod):NULL;
+ if(allowMethod && allowTypes && strcmp(allowTypes,"q@:")==0 && !PTOriginalProfileBgAllowList)
+  PTOriginalProfileBgAllowList=(NSInteger(*)(id,SEL))method_setImplementation(allowMethod,(IMP)PTProfileBgAllowListHook);
+ const char *enableTypes=enableMethod?method_getTypeEncoding(enableMethod):NULL;
+ if(enableMethod && enableTypes && strcmp(enableTypes,"B@:")==0 && !PTOriginalProfileEnableBg)
+  PTOriginalProfileEnableBg=(BOOL(*)(id,SEL))method_setImplementation(enableMethod,(IMP)PTProfileEnableBgHook);
+}
 static void PTRefresh(void) { dispatch_async(dispatch_get_main_queue(),^{[PTManager.shared refresh];}); }
 static IMP PTOriginalViewDidAppear = NULL;
 static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated) {
@@ -205,6 +237,7 @@ static void PTInstallViewDidAppearHook(void) {
 }
 %ctor {
  @autoreleasepool {
+  PTInstallProfileBackgroundGateHooks();
   PTInstallViewDidAppearHook();
   [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n){ PTRefresh(); }];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1*NSEC_PER_SEC)),dispatch_get_main_queue(),^{PTRefresh();});
