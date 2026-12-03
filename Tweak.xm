@@ -26,14 +26,13 @@ static UIViewController *PTTop(void) {
 }
 static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; return d ? [UIImage imageWithData:d] : nil; }
 
-@interface PTMenuVC : UIViewController <UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
-@property(nonatomic,strong) UIScrollView *scroll;
-@property(nonatomic,strong) UITextField *search;
+@interface PTMenuVC : UITableViewController <UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UISearchResultsUpdating>
 @property(nonatomic,strong) NSArray<NSString *> *items;
+@property(nonatomic,strong) NSArray<NSString *> *filteredItems;
+@property(nonatomic,strong) UISearchController *searchController;
 - (void)close;
-- (void)filter;
 - (void)drawRows;
-- (void)select:(UIButton *)sender;
+- (void)selectFeature:(NSInteger)feature;
 - (void)note:(NSString *)message;
 - (void)pickImage;
 - (void)previewImage;
@@ -67,10 +66,16 @@ static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; r
 - (void)openMenu {
     UIViewController *top=PTTop();
     if (!top || ![self isSettingsController:top]) return;
-    PTMenuVC *v=[PTMenuVC new];
-    v.modalPresentationStyle=UIModalPresentationOverFullScreen;
-    v.modalTransitionStyle=UIModalTransitionStyleCrossDissolve;
-    [top presentViewController:v animated:YES completion:nil];
+    PTMenuVC *v=[[PTMenuVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    v.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
+    if(top.navigationController) {
+        [top.navigationController pushViewController:v animated:YES];
+    } else {
+        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:v];
+        nav.modalPresentationStyle=UIModalPresentationPageSheet;
+        nav.navigationBar.tintColor=[UIColor colorWithRed:0.99 green:0.17 blue:0.33 alpha:1];
+        [top presentViewController:nav animated:YES completion:nil];
+    }
 }
 - (void)refresh {
     UIViewController *top=PTTop();
@@ -82,22 +87,31 @@ static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; r
     }
     if (!self.settingsShortcut) {
         self.settingsShortcut=[UIButton buttonWithType:UIButtonTypeSystem];
-        self.settingsShortcut.backgroundColor=[UIColor colorWithRed:.03 green:.3 blue:.43 alpha:1];
-        self.settingsShortcut.layer.cornerRadius=14;
+        self.settingsShortcut.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
         self.settingsShortcut.accessibilityIdentifier=@"ParallelIPASettingsEntry";
-        [self.settingsShortcut setTitle:@"Parallel IPA" forState:UIControlStateNormal];
-        [self.settingsShortcut setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        UIButtonConfiguration *row=[UIButtonConfiguration plainButtonConfiguration];
+        row.title=@"Parallel IPA";
+        row.image=[UIImage systemImageNamed:@"chevron.right"];
+        row.imagePlacement=NSDirectionalRectEdgeTrailing;
+        row.imagePadding=8;
+        row.contentInsets=NSDirectionalEdgeInsetsMake(0,16,0,16);
+        row.baseForegroundColor=UIColor.labelColor;
+        self.settingsShortcut.configuration=row;
+        self.settingsShortcut.tintColor=UIColor.secondaryLabelColor;
         [self.settingsShortcut addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
     }
     if (self.settingsShortcut.superview != page) {
         [self.settingsShortcut removeFromSuperview];
         [page addSubview:self.settingsShortcut];
     }
-    CGFloat width=MIN(MAX(0,page.bounds.size.width-32),420);
-    CGFloat height=52;
-    CGFloat bottom=MAX(page.safeAreaInsets.bottom,12);
-    self.settingsShortcut.frame=CGRectMake((page.bounds.size.width-width)/2,MAX(12,page.bounds.size.height-bottom-height-12),width,height);
-    self.settingsShortcut.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin;
+    UIView *list=nil;
+    for(UIView *sub in page.subviews) if([sub isKindOfClass:UITableView.class] || [sub isKindOfClass:UIScrollView.class]) { list=sub; break; }
+    CGFloat width=MAX(0,page.bounds.size.width-32), height=50;
+    CGFloat y=list ? CGRectGetMinY(list.frame)+MAX(0,CGRectGetHeight(list.frame)-height-24) : MAX(12,page.bounds.size.height-page.safeAreaInsets.bottom-height-12);
+    self.settingsShortcut.frame=CGRectMake(16,y,width,height);
+    self.settingsShortcut.layer.cornerRadius=12;
+    self.settingsShortcut.clipsToBounds=YES;
+    self.settingsShortcut.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleTopMargin;
     self.settingsShortcut.hidden=NO;
     [page bringSubviewToFront:self.settingsShortcut];
 }
@@ -122,20 +136,22 @@ static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; r
 @end
 @implementation PTMenuVC
 - (void)viewDidLoad {
- [super viewDidLoad]; self.view.backgroundColor=[[UIColor blackColor] colorWithAlphaComponent:.48]; CGFloat width=MIN(self.view.bounds.size.width-24,520), height=self.view.bounds.size.height*.84; UIView *card=[[UIView alloc] initWithFrame:CGRectMake((self.view.bounds.size.width-width)/2,(self.view.bounds.size.height-height)/2,width,height)]; card.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin; card.backgroundColor=[UIColor colorWithRed:.93 green:.98 blue:1 alpha:.98]; card.layer.cornerRadius=24; card.clipsToBounds=YES; [self.view addSubview:card];
- UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(18,10,width-70,32)]; title.text=@"Parallel IPA • Settings"; title.font=[UIFont systemFontOfSize:20 weight:UIFontWeightBold]; title.textColor=[UIColor colorWithRed:.03 green:.24 blue:.36 alpha:1]; [card addSubview:title]; UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem]; close.frame=CGRectMake(width-52,8,42,36); [close setTitle:@"✕" forState:UIControlStateNormal]; [close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside]; [card addSubview:close];
- self.search=[[UITextField alloc] initWithFrame:CGRectMake(14,48,width-28,38)]; self.search.borderStyle=UITextBorderStyleRoundedRect; self.search.placeholder=@"Search features"; self.search.clearButtonMode=UITextFieldViewModeWhileEditing; [self.search addTarget:self action:@selector(filter) forControlEvents:UIControlEventEditingChanged]; [card addSubview:self.search];
- self.scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(12,94,width-24,height-106)]; self.scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight; [card addSubview:self.scroll];
+ [super viewDidLoad]; self.title=@"Parallel IPA"; self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor; self.tableView.rowHeight=UITableViewAutomaticDimension; self.tableView.estimatedRowHeight=56;
+ self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
+ self.searchController=[[UISearchController alloc] initWithSearchResultsController:nil]; self.searchController.searchResultsUpdater=self; self.searchController.obscuresBackgroundDuringPresentation=NO; self.searchController.searchBar.placeholder=@"Search settings"; self.navigationItem.searchController=self.searchController; self.definesPresentationContext=YES;
  self.items=@[@"1 • Choose inbox background image (local only)",@"2 • Preview / crop inbox image",@"3 • Wallpaper opacity preference",@"4 • Inbox / chat wallpaper preference",@"5 • Reset inbox image",@"6 • Story-ring color preference (not injected)",@"7 • Toggle TikTok 47.6 profile-background UI gate (local)",@"8 • GIF profile-background support (unverified)",@"9 • Banner styling status (no local overlay)",@"10 • Verified badge status (no local overlay)",@"11 • Inbox count status (no local overlay)",@"12 • Menu gradient preset",@"13 • Menu transparency",@"14 • Reorder menu options",@"15 • Search features (type above)",@"16 • Reduced motion preference",@"17 • Haptic feedback",@"18 • Brightness shortcut",@"19 • Export / import settings",@"20 • Reset local settings",@"21 • Integration diagnostics",@"22 • TikTok 47.6 compatibility status",@"23 • FYP overlay safety status",@"24 • Local region label",@"25 • Rare username suggestions (manual availability check)"];
  NSArray *savedOrder=[UD() arrayForKey:K(@"item_order")];
  if (savedOrder.count==self.items.count) { NSMutableArray *ordered=[NSMutableArray array]; for(NSNumber *n in savedOrder){NSInteger i=n.integerValue-1; if(i>=0 && i<self.items.count)[ordered addObject:self.items[i]];} if(ordered.count==self.items.count) self.items=ordered; }
- [self drawRows];
+ self.filteredItems=self.items;
 }
-- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
-- (void)filter { [self drawRows]; }
-- (void)drawRows { for (UIView *v in self.scroll.subviews) [v removeFromSuperview]; NSString *q=self.search.text.lowercaseString?:@""; CGFloat y=0,w=self.scroll.bounds.size.width; NSInteger visible=0; for (NSInteger i=0;i<self.items.count;i++) { NSString *s=self.items[i]; NSInteger row=[[[s componentsSeparatedByString:@" •"] firstObject] integerValue]; if(row==7) s=[NSString stringWithFormat:@"7 • Native editor UI gate: %@ (local)",B(@"profile_bg_gate",NO)?@"ON":@"OFF"]; if (q.length && [s.lowercaseString rangeOfString:q].location==NSNotFound) continue; UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem]; b.frame=CGRectMake(0,y,w,46); b.tag=row; b.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft; b.titleLabel.numberOfLines=2; b.titleLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]; b.backgroundColor=[UIColor colorWithRed:.02 green:.28 blue:.4 alpha:.88]; b.layer.cornerRadius=11; [b setTitle:[NSString stringWithFormat:@"  %@",s] forState:UIControlStateNormal]; [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; [b addTarget:self action:@selector(select:) forControlEvents:UIControlEventTouchUpInside]; [self.scroll addSubview:b]; y+=52; visible++; } self.scroll.contentSize=CGSizeMake(w,MAX(y,self.scroll.bounds.size.height+1)); if (!visible) { UILabel *l=[[UILabel alloc] initWithFrame:CGRectMake(4,8,w-8,40)]; l.text=@"No matching feature"; [self.scroll addSubview:l]; } }
-- (void)select:(UIButton *)sender {
- NSInteger n=sender.tag; NSUserDefaults *ud=UD(); PTManager *m=PTManager.shared; if (B(@"haptics",YES)) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+- (void)close { UINavigationController *nav=self.navigationController; if(nav && nav.viewControllers.firstObject!=self) [nav popViewControllerAnimated:YES]; else [nav dismissViewControllerAnimated:YES completion:nil]; }
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController { NSString *q=searchController.searchBar.text.lowercaseString?:@""; if(!q.length) self.filteredItems=self.items; else self.filteredItems=[self.items filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id item, NSDictionary *bindings){return [[(NSString *)item lowercaseString] containsString:q];}]]; [self.tableView reloadData]; }
+- (void)drawRows { [self.tableView reloadData]; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.filteredItems.count; }
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath { UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"PTNativeSettingsRow"]; if(!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"PTNativeSettingsRow"]; NSString *item=self.filteredItems[indexPath.row]; NSInteger n=[[[item componentsSeparatedByString:@" •"] firstObject] integerValue]; NSString *title=[[item componentsSeparatedByString:@" •"] lastObject]; cell.textLabel.text=(n==7)?[NSString stringWithFormat:@"Profile background editor  %@",B(@"profile_bg_gate",NO)?@"On":@"Off"]:title; cell.detailTextLabel.text=(n==7)?@"Local UI option; TikTok still controls eligibility and save acceptance":@""; cell.textLabel.textColor=UIColor.labelColor; cell.detailTextLabel.textColor=UIColor.secondaryLabelColor; cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; return cell; }
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath { [tableView deselectRowAtIndexPath:indexPath animated:YES]; NSString *item=self.filteredItems[indexPath.row]; NSInteger n=[[[item componentsSeparatedByString:@" •"] firstObject] integerValue]; [self selectFeature:n]; }
+- (void)selectFeature:(NSInteger)n {
+ NSUserDefaults *ud=UD(); PTManager *m=PTManager.shared; if (B(@"haptics",YES)) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
  switch(n) {
  case 1: [self pickImage]; break;
  case 2: [self previewImage]; break;
@@ -151,7 +167,7 @@ static UIImage *PTImage(void) { NSData *d=[UD() dataForKey:K(@"inbox_image")]; r
  case 12: [self chooseTheme]; break;
  case 13: [self chooseTransparency]; break;
  case 14: [self reorderFeatures]; break;
- case 15: [self.search becomeFirstResponder]; break;
+ case 15: [self.searchController.searchBar becomeFirstResponder]; break;
  case 16: SB(@"reduced_motion",!B(@"reduced_motion",NO)); [self note:B(@"reduced_motion",NO)?@"Reduced motion preference enabled.":@"Reduced motion preference disabled."]; break;
  case 17: SB(@"haptics",!B(@"haptics",YES)); [self note:@"Haptics preference saved."]; break;
  case 18: [self brightness]; break;

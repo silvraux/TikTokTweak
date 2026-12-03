@@ -4,9 +4,9 @@ This Theos tweak targets TikTok iOS **47.6** as supplied by the user. It keeps `
 
 ## Current behavior
 
-The map/OpenStreetMap feature has been removed from the source and build links. The previous floating gear, FYP map button, local banner/GIF, badge, inbox-count, story-ring, and inbox-image overlays have also been removed. The menu entry is attached to the detected **Settings and privacy** screen only; it is a custom button on that screen, not a native TikTok settings cell. Detection and placement still need on-device confirmation with TikTok 47.6.
+The map/OpenStreetMap feature has been removed from the source and build links. The previous floating gear, FYP map button, local banner/GIF, badge, inbox-count, story-ring, and inbox-image overlays have also been removed. The settings screen now uses UIKit's native inset-grouped table rows, system search, standard navigation, and disclosure indicators. It pushes onto the existing navigation stack when one is available. The **Parallel IPA** entry is styled as a standard settings row, but is still attached by the tweak; it is not inserted into TikTok's private settings data source or rendered by TikTok's own settings controller. Its exact placement and navigation appearance need on-device confirmation with TikTok 47.6.
 
-The menu includes local utilities such as image selection and preview, theme preferences, settings import/export, brightness control, diagnostics, and username suggestions. Several former mock features are now status messages rather than pretend server-side controls. The inbox image is stored locally and previewed in the tweak; it is not injected into TikTok’s inbox.
+The UIKit settings list includes local utilities such as image selection and preview, settings import/export, brightness control, diagnostics, and username suggestions. Several former mock features are now status messages rather than pretend server-side controls. The inbox image is stored locally and previewed in the tweak; it is not injected into TikTok’s inbox.
 
 ## Profile background status
 
