@@ -7,13 +7,13 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Theos
-        uses: waruhachi/theos-action@v2.6.5
+        uses: waruhachi/theos-action@v2.6.6
         with:
           theos-src: 'waruhachi/theos'
           theos-branch: 'main'
