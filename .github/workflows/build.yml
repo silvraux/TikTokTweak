@@ -7,17 +7,15 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/theos/theos-docker:latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Theos & Compile
+      - name: Compile Dylib
         run: |
-          git clone --recursive https://github.com $HOME/theos
-          curl -LO https://github.com
-          unzip -q master.zip && mv sdks-master/*.sdk $HOME/theos/sdks/
-          export THEOS=$HOME/theos
           make package FINALPACKAGE=1
           mkdir -p output
           find .theos -name "*.dylib" -exec cp {} output/ \;
