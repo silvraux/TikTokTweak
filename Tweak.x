@@ -230,7 +230,64 @@ static void ShowSilvrauxMenu(void) {
         [[NSUserDefaults standardUserDefaults] setBool:!gpsOn forKey:@"st_spoof_gps"];
     }]];
 
-    // Region Spoofer Picker (Unlocks Profile Banner / Inbox Background flags)
+        // Region Spoofer Picker (Unlocks Profile Banner / Inbox Background flags)
     [sheet addAction:[UIAlertAction actionWithTitle:@"🌍 Change Spoof Region (SG / GB / BR / US / OFF)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         UIAlertController *regAlert = [UIAlertController alertControllerWithTitle:@"Select Region (Restart App After)"
                                                                           message:@"SG & GB often unlock Profile Banner & Inbox Background rollouts."
+                                                                   preferredStyle:UIAlertControllerStyleAlert];
+        for (NSString *c in @[@"SG", @"GB", @"BR", @"JP", @"US"]) {
+            [regAlert addAction:[UIAlertAction actionWithTitle:c style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"st_region_enabled"];
+                [[NSUserDefaults standardUserDefaults] setObject:c forKey:@"st_country_code"];
+            }]];
+        }
+        [regAlert addAction:[UIAlertAction actionWithTitle:@"Disable Region Spoof" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+            [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"st_region_enabled"];
+        }]];
+        [regAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [topVC presentViewController:regAlert animated:YES completion:nil];
+    }]];
+
+    // Toggle Anonymous Story View
+    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"👁️ Anonymous Story View (%@)", anonStory ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [[NSUserDefaults standardUserDefaults] setBool:!anonStory forKey:@"st_anon_story"];
+    }]];
+
+    // Toggle Anonymous Profile View
+    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"🕵️ Anonymous Profile View (%@)", anonProfile ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [[NSUserDefaults standardUserDefaults] setBool:!anonProfile forKey:@"st_anon_profile"];
+    }]];
+
+    // Toggle Anti-Screenshot
+    [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"📸 Anti-Screenshot / Recording (%@)", antiSS ? @"ON" : @"OFF"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [[NSUserDefaults standardUserDefaults] setBool:!antiSS forKey:@"st_anti_ss"];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [topVC presentViewController:sheet animated:YES completion:nil];
+}
+
+%hook UIWindow
+- (void)becomeKeyWindow {
+    %orig;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSilvrauxMenuTap)];
+        threeFingerTap.numberOfTouchesRequired = 3;
+        [self addGestureRecognizer:threeFingerTap];
+    });
+}
+
+%new
+- (void)handleSilvrauxMenuTap {
+    ShowSilvrauxMenu();
+}
+%end
+
+%ctor {
+    %init;
+    if (objc_getClass("AWEStoryViewModel") || objc_getClass("AWEUserProfileViewController")) {
+        %init(TikTokInternalHooks);
+    }
+}
+
