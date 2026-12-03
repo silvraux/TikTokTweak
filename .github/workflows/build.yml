@@ -7,16 +7,17 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Theos & iOS Toolchain
-        uses: beerpiss/theos-action@v1
-
-      - name: Compile Dylib
+      - name: Install Theos & Compile
         run: |
+          git clone --recursive https://github.com $HOME/theos
+          curl -LO https://github.com
+          unzip -q master.zip && mv sdks-master/*.sdk $HOME/theos/sdks/
+          export THEOS=$HOME/theos
           make package FINALPACKAGE=1
           mkdir -p output
           find .theos -name "*.dylib" -exec cp {} output/ \;
