@@ -8,35 +8,22 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      THEOS: ${{ github.workspace }}/theos
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Linux Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fakeroot git perl unzip build-essential libtinfo5 curl xz-utils zstd
-
-      - name: Setup Theos, Toolchain, and iOS SDK
-        run: |
-          git clone --recursive https://github.com/theos/theos.git $THEOS
-          mkdir -p $THEOS/toolchain/linux/iphone
-          curl -L https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma -o toolchain.tar.lzma
-          tar -xf toolchain.tar.lzma -C $THEOS/toolchain/linux/iphone --strip-components=1
-          rm toolchain.tar.lzma
-          git clone --depth=1 https://github.com/theos/sdks.git $THEOS/sdks
+      - name: Setup Theos & iOS Toolchain
+        uses: theos/setup-theos@v1
 
       - name: Compile Dylib
         run: |
-          make clean
-          make FINALPACKAGE=1
+          make package FINALPACKAGE=1
+          mkdir -p output
+          find .theos -name "*.dylib" -exec cp {} output/ \;
+          find packages -name "*.deb" -exec cp {} output/ \;
 
-      - name: Upload TikTokTweak.dylib
+      - name: Upload Compiled Dylib
         uses: actions/upload-artifact@v4
         with:
           name: TikTokTweak-dylib
-          path: .theos/obj/debug/TikTokTweak.dylib
-          if-no-files-found: error
+          path: output/
