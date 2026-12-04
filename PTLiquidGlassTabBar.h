@@ -79,7 +79,7 @@
         NSArray *particleColors=@[[UIColor colorWithRed:1 green:.24 blue:.62 alpha:.75], [UIColor colorWithRed:1 green:.55 blue:.16 alpha:.70], [UIColor colorWithRed:.58 green:.22 blue:1 alpha:.62]];
         for (NSUInteger index=0;index<6;index++) {
             CALayer *particle=[CALayer layer];
-            particle.backgroundColor=[(UIColor *)particleColors[index%particleColors.count] CGColor];
+            particle.backgroundColor=particleColors[index%particleColors.count].CGColor;
             particle.cornerRadius=1.5+(index%2);
             particle.shadowColor=particle.backgroundColor;
             particle.shadowOpacity=.8;
