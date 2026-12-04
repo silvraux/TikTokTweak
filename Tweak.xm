@@ -503,16 +503,14 @@ static IMP PTOriginalInboxViewDidLayoutSubviews=NULL;
 static IMP PTOriginalProfileWallpaperViewDidAppear=NULL;
 static IMP PTOriginalProfileWallpaperViewDidLayoutSubviews=NULL;
 static char PTProfileFireTokLongPressKey;
-@class PTManager;
-@interface PTManager (FireTokLongPress)
-+ (instancetype)shared;
-- (void)openSettings;
-@end
 @interface PTProfileFireTokGestureTarget : NSObject
 @end
 @implementation PTProfileFireTokGestureTarget
 - (void)openFireTokSettings:(UILongPressGestureRecognizer *)recognizer {
-    if (recognizer.state==UIGestureRecognizerStateBegan) [PTManager.shared openSettings];
+    if (recognizer.state==UIGestureRecognizerStateBegan) {
+        id manager=[(id)objc_getClass("PTManager") performSelector:@selector(shared)];
+        [manager performSelector:@selector(openSettings)];
+    }
 }
 @end
 static void PTInstallProfileFireTokLongPress(UIViewController *controller) {
