@@ -502,6 +502,32 @@ static IMP PTOriginalInboxViewDidAppear=NULL;
 static IMP PTOriginalInboxViewDidLayoutSubviews=NULL;
 static IMP PTOriginalProfileWallpaperViewDidAppear=NULL;
 static IMP PTOriginalProfileWallpaperViewDidLayoutSubviews=NULL;
+static char PTProfileFireTokLongPressKey;
+@class PTManager;
+@interface PTManager (FireTokLongPress)
++ (instancetype)shared;
+- (void)openSettings;
+@end
+@interface PTProfileFireTokGestureTarget : NSObject
+@end
+@implementation PTProfileFireTokGestureTarget
+- (void)openFireTokSettings:(UILongPressGestureRecognizer *)recognizer {
+    if (recognizer.state==UIGestureRecognizerStateBegan) [PTManager.shared openSettings];
+}
+@end
+static void PTInstallProfileFireTokLongPress(UIViewController *controller) {
+    if (!controller.isViewLoaded || !controller.view) return;
+    if (objc_getAssociatedObject(controller,&PTProfileFireTokLongPressKey)) return;
+    PTProfileFireTokGestureTarget *target=[PTProfileFireTokGestureTarget new];
+    UILongPressGestureRecognizer *gesture=[[UILongPressGestureRecognizer alloc] initWithTarget:target action:@selector(openFireTokSettings:)];
+    gesture.minimumPressDuration=.75;
+    gesture.allowableMovement=24;
+    gesture.cancelsTouchesInView=NO;
+    gesture.accessibilityLabel=@"Open FireTok settings";
+    [controller.view addGestureRecognizer:gesture];
+    objc_setAssociatedObject(gesture,&PTProfileFireTokLongPressKey,target,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(controller,&PTProfileFireTokLongPressKey,gesture,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 static void PTInboxViewDidLoadHook(id self, SEL _cmd) {
     if (PTOriginalInboxViewDidLoad) ((void(*)(id,SEL))PTOriginalInboxViewDidLoad)(self,_cmd);
     PTApplyInboxWallpaper((UIViewController *)self);
@@ -556,6 +582,7 @@ static void PTInstallInboxWallpaperHooks(void) {
 static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
     if (PTOriginalProfileWallpaperViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalProfileWallpaperViewDidAppear)(self,_cmd,animated);
     PTApplyProfileWallpaper((UIViewController *)self);
+    PTInstallProfileFireTokLongPress((UIViewController *)self);
 }
 static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileWallpaperViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileWallpaperViewDidLayoutSubviews)(self,_cmd);
@@ -1027,10 +1054,11 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
     PTInstallInboxWallpaperHooks();
     PTInstallSettingsEntryHooks();
     UIViewController *top=PTTop();
-    if (!top || ![self isSettingsController:top]) return;
+    BOOL fromProfile=top && [NSStringFromClass(top.class) isEqualToString:@"TTKProfileHomeViewController"];
+    if (!top || (![self isSettingsController:top] && !fromProfile)) return;
     PTProfileBackgroundSettingsController *controller=[[PTProfileBackgroundSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     controller.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
-    if (top.navigationController) [top.navigationController pushViewController:controller animated:YES];
+    if ([self isSettingsController:top] && top.navigationController) [top.navigationController pushViewController:controller animated:YES];
     else {
         UINavigationController *navigation=[[UINavigationController alloc] initWithRootViewController:controller];
         navigation.modalPresentationStyle=UIModalPresentationPageSheet;
