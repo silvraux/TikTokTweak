@@ -982,6 +982,16 @@ static UIView *PTFindExactDescendant(UIView *view, NSString *className) {
     }
     return nil;
 }
+static UIView *PTFindViewOfRuntimeClass(UIView *view, NSString *className) {
+    if (!view) return nil;
+    Class target=objc_getClass(className.UTF8String);
+    if (target && [view isKindOfClass:target]) return view;
+    for (UIView *child in view.subviews) {
+        UIView *found=PTFindViewOfRuntimeClass(child,className);
+        if (found) return found;
+    }
+    return nil;
+}
 static BOOL PTIsFYPControllerScope(UIViewController *controller) {
     BOOL feedRoot=NO, feedPage=NO;
     for (UIViewController *candidate=controller; candidate; candidate=candidate.parentViewController) {
@@ -999,7 +1009,8 @@ static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTr
 }
 static void PTApplyFYPLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window || !PTIsFYPControllerScope(controller)) return;
-    UIView *interactionRoot=PTFindExactDescendant(controller.view,@"TTKFeedInteractionRootView");
+    // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
+    UIView *interactionRoot=PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView");
     UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
     if (!interactionRoot || !main) return;
     UIView *actions=nil, *creatorAndCaption=nil;
@@ -1035,6 +1046,15 @@ static void PTApplyFYPLayout(UIViewController *controller) {
     PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
     objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
+static void PTForceTikTokDarkMode(void) {
+    if (!PTIsTargetTikTokBuild()) return;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows)
+            if (window.windowLevel==UIWindowLevelNormal && window.overrideUserInterfaceStyle!=UIUserInterfaceStyleDark)
+                window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    }
+}
 static IMP PTOriginalFYPInteractionLayout=NULL;
 static void PTFYPInteractionLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionLayout)(self,_cmd);
@@ -1058,6 +1078,7 @@ static void PTInstallFYPLayoutHook(void) {
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
         if (PTIsTargetTikTokBuild()) {
+            PTForceTikTokDarkMode();
             PTInstallFYPLayoutHook();
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
                 if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -1092,6 +1113,7 @@ static void PTInstallViewDidAppearHook(void) {
 %ctor {
     @autoreleasepool {
         PTInstallProfileBackgroundGateHooks();
+        PTForceTikTokDarkMode();
         PTInstallFYPLayoutHook();
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
@@ -1099,6 +1121,7 @@ static void PTInstallViewDidAppearHook(void) {
         PTInstallViewDidAppearHook();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTInstallProfileBackgroundGateHooks();
+            PTForceTikTokDarkMode();
             PTInstallFYPLayoutHook();
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
@@ -1108,6 +1131,6 @@ static void PTInstallViewDidAppearHook(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTForceTikTokDarkMode(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
     }
 }
