@@ -119,6 +119,13 @@ static void PTCollectNativeTabControls(UIView *view, NSMutableArray<UIView *> *c
     if ([view isKindOfClass:UIControl.class]) [controls addObject:view];
     for (UIView *subview in view.subviews) PTCollectNativeTabControls(subview,controls,ignore);
 }
+static BOOL PTContainsNativeTabControl(UIView *view, UIView *ignore) {
+    if (!view || view==ignore || view.hidden || view.alpha<.01) return NO;
+    if ([view isKindOfClass:UIControl.class]) return YES;
+    for (UIView *subview in view.subviews)
+        if (PTContainsNativeTabControl(subview,ignore)) return YES;
+    return NO;
+}
 static BOOL PTFireTokSlotIsFree(UIView *bar, CGRect candidate, UIView *ignore) {
     NSMutableArray<UIView *> *controls=[NSMutableArray array];
     PTCollectNativeTabControls(bar,controls,ignore);
@@ -200,10 +207,18 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
     CGRect frame=CGRectMake(12,(activeHeight-capsuleHeight)*.5,width-24,capsuleHeight);
     state.backdrop.frame=frame;
     [state.backdrop updateDarkMaterial:PTGlassNeedsDarkMaterial(bar)];
-    // The backdrop is non-interactive and must remain behind every native item.
-    // Index zero is deliberate: no native tab item is moved or replaced.
-    if (state.backdrop.superview!=bar) [bar insertSubview:state.backdrop atIndex:0];
-    else if ([bar.subviews indexOfObject:state.backdrop]!=0) [bar insertSubview:state.backdrop atIndex:0];
+    // Keep TikTok's native controls and containers untouched. Place the
+    // backdrop above any opaque background sibling but below the first direct
+    // child that owns a native control. Index zero can be visually invisible
+    // when TikTok puts a full-size opaque surface there.
+    NSUInteger insertionIndex=bar.subviews.count;
+    for (NSUInteger i=0;i<bar.subviews.count;i++) {
+        UIView *subview=bar.subviews[i];
+        if (subview==state.backdrop) continue;
+        if (PTContainsNativeTabControl(subview,state.backdrop)) { insertionIndex=i; break; }
+    }
+    if (state.backdrop.superview!=bar || [bar.subviews indexOfObject:state.backdrop]!=insertionIndex)
+        [bar insertSubview:state.backdrop atIndex:insertionIndex];
     for (UIView *subview in [bar.subviews copy]) {
         if (subview!=state.backdrop && [subview.accessibilityIdentifier isEqualToString:@"TikTokTweakLiquidGlassTabBar"]) [subview removeFromSuperview];
     }
