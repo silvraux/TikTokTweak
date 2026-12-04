@@ -1064,6 +1064,7 @@ static void PTForceTikTokDarkMode(void) {
     }
 }
 static IMP PTOriginalFYPInteractionLayout=NULL;
+static IMP PTOriginalFYPRuntimeRootLayout=NULL;
 static IMP PTOriginalFYPInteractionMainLayout=NULL;
 static IMP PTOriginalFYPInteractionStackLayout=NULL;
 static void PTScheduleFYPLayoutBurst(UIView *root) {
@@ -1084,6 +1085,12 @@ static void PTScheduleFYPLayoutBurst(UIView *root) {
 }
 static void PTFYPInteractionLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionLayout)(self,_cmd);
+    UIView *root=(UIView *)self;
+    PTApplyFYPLayoutToInteractionRoot(root);
+    PTScheduleFYPLayoutBurst(root);
+}
+static void PTFYPRuntimeRootLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalFYPRuntimeRootLayout) ((void(*)(id,SEL))PTOriginalFYPRuntimeRootLayout)(self,_cmd);
     UIView *root=(UIView *)self;
     PTApplyFYPLayoutToInteractionRoot(root);
     PTScheduleFYPLayoutBurst(root);
@@ -1113,6 +1120,16 @@ static void PTInstallFYPLayoutHook(void) {
             Method inherited=class_getInstanceMethod(cls,selector);
             if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionLayoutHook,method_getTypeEncoding(inherited)))
                 PTOriginalFYPInteractionLayout=method_getImplementation(inherited);
+        }
+    }
+    if (!PTOriginalFYPRuntimeRootLayout) {
+        Class cls=objc_getClass("NSKVONotifying_TTKFeedInteractionRootView");
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) PTOriginalFYPRuntimeRootLayout=method_setImplementation(method,(IMP)PTFYPRuntimeRootLayoutHook);
+        else {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPRuntimeRootLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalFYPRuntimeRootLayout=method_getImplementation(inherited);
         }
     }
     if (!PTOriginalFYPInteractionStackLayout) {
