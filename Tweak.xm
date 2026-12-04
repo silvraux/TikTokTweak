@@ -414,6 +414,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)profileWallpaperOpacityChanged:(UISlider *)sender;
 - (void)captureLayoutDiagnostics;
 - (void)viewLayoutDiagnostics;
+- (void)exportLayoutDiagnostics;
 @end
 
 @interface PTManager : NSObject <PHPickerViewControllerDelegate>
@@ -450,7 +451,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     else [nav dismissViewControllerAnimated:YES completion:nil];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section==4 ? 2 : ((section==1 || section==2) ? 3 : 1); }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section==4 ? 3 : ((section==1 || section==2) ? 3 : 1); }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section==0) return @"TikTok profile background";
     if (section==1) return @"Inbox wallpaper";
@@ -462,7 +463,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     if (section==0) return @"This switch changes two local TikTok UI gates only. TikTok controls account eligibility and whether a save is accepted.";
     if (section==1) return @"Inbox wallpaper is stored on this device and shown behind the main Inbox list in TikTok 47.6.0 build 476038. It is not uploaded or synced, and it does not change individual chat wallpapers.";
     if (section==2) return @"Profile banner wallpaper is stored on this device and shown behind your own profile banner area only. It is not uploaded or visible to other users. Use the slider to balance the image against banner text and controls.";
-    if (section==4) return @"FYP repositioning is disabled until real containers are verified. The capture runs once, 10 seconds after you request it. Return to the FYP before it runs. It records class names, layout geometry, and target/action selector names only. No captions, account data, images, upload, or sync. This captures all currently loaded views in foreground normal windows, including offscreen feed cells.";
+    if (section==4) return @"FYP repositioning is disabled until real containers are verified. Capture runs once, 10 seconds after you request it. Return to the FYP before it runs. Export uses the standard iOS share sheet only after you choose it. The file records class names, layout geometry, and target/action selector names, but no captions, account data, or images. No automatic upload or sync.";
     return @"Inbox and profile wallpapers are independent local display customizations. Removing either image restores that area to TikTok's normal appearance.";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -518,8 +519,16 @@ static void PTRefreshInboxWallpaperViews(void) {
         cell.detailTextLabel.text=PTProfileWallpaperEnabled() ? @"Delete the locally saved image" : @"No wallpaper is currently selected";
         cell.textLabel.textColor=PTProfileWallpaperEnabled() ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
     } else if (indexPath.section==4) {
-        cell.textLabel.text=indexPath.row==0 ? @"Capture hierarchy in 10 seconds" : @"View saved local diagnostics";
-        cell.detailTextLabel.text=indexPath.row==0 ? (PTLayoutCapturePending ? @"Capture already scheduled" : @"Tap, then return to the screen you want to inspect") : @"Read the saved file without uploading or syncing it";
+        if (indexPath.row==0) {
+            cell.textLabel.text=@"Capture hierarchy in 10 seconds";
+            cell.detailTextLabel.text=PTLayoutCapturePending ? @"Capture already scheduled" : @"Tap, then return to the screen you want to inspect";
+        } else if (indexPath.row==1) {
+            cell.textLabel.text=@"View saved local diagnostics";
+            cell.detailTextLabel.text=@"Read the saved file without uploading or syncing it";
+        } else {
+            cell.textLabel.text=@"Export saved diagnostics";
+            cell.detailTextLabel.text=@"Choose Files or another destination from the iOS share sheet";
+        }
         cell.detailTextLabel.numberOfLines=0;
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     } else {
@@ -539,6 +548,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     else if (indexPath.section==2 && indexPath.row==2 && PTProfileWallpaperEnabled()) [self removeProfileWallpaper];
     else if (indexPath.section==4 && indexPath.row==0) [self captureLayoutDiagnostics];
     else if (indexPath.section==4 && indexPath.row==1) [self viewLayoutDiagnostics];
+    else if (indexPath.section==4 && indexPath.row==2) [self exportLayoutDiagnostics];
 }
 - (void)captureLayoutDiagnostics {
     if (PTLayoutCapturePending) return;
@@ -577,6 +587,24 @@ static void PTRefreshInboxWallpaperViews(void) {
     textView.text=text ?: error.localizedDescription ?: @"No capture saved yet.";
     viewer.view=textView;
     [self.navigationController pushViewController:viewer animated:YES];
+}
+- (void)exportLayoutDiagnostics {
+    NSString *path=PTLocalLayoutDiagnosticsPath();
+    if (!path.length || ![NSFileManager.defaultManager fileExistsAtPath:path]) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"No diagnostics file" message:@"Capture a hierarchy first, then try Export saved diagnostics again." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    NSURL *fileURL=[NSURL fileURLWithPath:path isDirectory:NO];
+    UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[fileURL] applicationActivities:nil];
+    share.excludedActivityTypes=@[UIActivityTypeAssignToContact,UIActivityTypeAddToReadingList];
+    UIPopoverPresentationController *popover=share.popoverPresentationController;
+    if (popover) {
+        popover.sourceView=self.view;
+        popover.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMaxY(self.view.bounds)-80,1,1);
+    }
+    [self presentViewController:share animated:YES completion:nil];
 }
 - (void)chooseInboxWallpaper {
     if (!PTIsTargetTikTokBuild()) return;

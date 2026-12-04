@@ -34,7 +34,7 @@ Reduce Transparency restores native tab-bar styling instead of forcing an opaque
 
 ### Capture the missing hierarchy
 
-Open **Settings and privacy → TikTokTweak settings → Local layout diagnostics → Capture hierarchy in 10 seconds**. Dismiss the notice, return to the FYP, and keep TikTok foregrounded. After the one-shot capture, return to **View saved local diagnostics**. This reads a bounded local cache file; nothing is uploaded or synced. See [the diagnostic guide](docs/LOCAL_LAYOUT_DIAGNOSTICS.md) for scope and limitations.
+Open **Settings and privacy → TikTokTweak settings → Local layout diagnostics → Capture hierarchy in 10 seconds**. Dismiss the notice, return to the FYP, and keep TikTok foregrounded. After the one-shot capture, choose **Export saved diagnostics**, then use **Save to Files** in the standard iOS share sheet. You do not need to copy the long viewer text. Nothing is uploaded or synced automatically. See [the diagnostic guide](docs/LOCAL_LAYOUT_DIAGNOSTICS.md) for scope and limitations.
 
 The left-rail implementation must wait for that evidence. A successful hosted build only verifies compilation/packaging. No exact-device acceptance test or after screenshot has been produced here. Use [the device checklist](docs/FYP_GLASS_DEVICE_TESTS.md) before treating the capsule or native FYP restoration as validated.
 
