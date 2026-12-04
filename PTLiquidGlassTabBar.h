@@ -158,8 +158,6 @@ static UIView *PTFindCreateTabControl(UIView *bar, UIView *ignore) {
             bestArea=area;
         }
     }
-    // TikTok's verified five-item layout places Create in the center slot.
-    // Refuse to guess if the closest native control is not near that slot.
     return best && bestDistance<=MAX(28,CGRectGetWidth(bar.bounds)*.12) ? best : nil;
 }
 static void PTUpdateCreateLED(PTTabBarGlassState *state, UIView *bar) {
@@ -185,22 +183,14 @@ static void PTUpdateCreateLED(PTTabBarGlassState *state, UIView *bar) {
         led.layer.shadowRadius=5;
         led.layer.shadowOffset=CGSizeZero;
         CABasicAnimation *rise=[CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
-        rise.fromValue=@0;
-        rise.toValue=@-17;
-        rise.duration=1.05;
+        rise.fromValue=@0; rise.toValue=@-17; rise.duration=1.05;
         rise.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
         CAKeyframeAnimation *fade=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        fade.values=@[@1,@.9,@0];
-        fade.keyTimes=@[@0,@.38,@1];
-        fade.duration=1.05;
-        fade.timingFunctions=@[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut],
-                               [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn]];
+        fade.values=@[@1,@.9,@0]; fade.keyTimes=@[@0,@.38,@1]; fade.duration=1.05;
+        fade.timingFunctions=@[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut],[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn]];
         CAAnimationGroup *animation=[CAAnimationGroup animation];
-        animation.animations=@[rise,fade];
-        animation.duration=1.05;
-        animation.repeatCount=HUGE_VALF;
-        animation.removedOnCompletion=NO;
-        animation.fillMode=kCAFillModeBoth;
+        animation.animations=@[rise,fade]; animation.duration=1.05; animation.repeatCount=HUGE_VALF;
+        animation.removedOnCompletion=NO; animation.fillMode=kCAFillModeBoth;
         [led.layer addAnimation:animation forKey:@"TikTokTweakCreateLEDRise"];
         state.createLED=led;
     }
@@ -209,6 +199,36 @@ static void PTUpdateCreateLED(PTTabBarGlassState *state, UIView *bar) {
     if (state.createLED.superview!=bar) [bar addSubview:state.createLED];
     else [bar bringSubviewToFront:state.createLED];
 }
+
+// Only repair the leftmost native tab control (Home). TikTok can transiently
+// hide/fade this control during tab transitions; the liquid-glass backdrop
+// must remain behind it and must not affect the other tab items.
+static void PTRestoreHomeIconSubviews(UIView *view) {
+    if (!view) return;
+    if (view.hidden) view.hidden=NO;
+    if (view.alpha<.05) view.alpha=1;
+    for (UIView *child in view.subviews) PTRestoreHomeIconSubviews(child);
+}
+static void PTKeepHomeTabIconVisible(UIView *bar, UIView *backdrop) {
+    NSMutableArray<UIView *> *controls=[NSMutableArray array];
+    PTCollectNativeTabControls(bar,controls,backdrop);
+    UIView *home=nil;
+    CGFloat homeX=CGFLOAT_MAX;
+    for (UIView *control in controls) {
+        CGRect frame=[bar convertRect:control.bounds fromView:control];
+        CGFloat x=CGRectGetMinX(frame);
+        if (CGRectIsEmpty(frame) || !isfinite(x) || x>CGRectGetWidth(bar.bounds)*.30) continue;
+        if (x<homeX) { home=control; homeX=x; }
+    }
+    if (!home) return;
+    PTRestoreHomeIconSubviews(home);
+    UIView *directChild=home;
+    while (directChild.superview && directChild.superview!=bar) directChild=directChild.superview;
+    if (directChild.superview==bar && backdrop.superview==bar &&
+        [bar.subviews indexOfObject:directChild]<[bar.subviews indexOfObject:backdrop])
+        [bar insertSubview:directChild aboveSubview:backdrop];
+}
+
 static void PTRestoreLiquidGlassTabBar(UIView *bar) {
     PTTabBarGlassState *state=objc_getAssociatedObject(bar,&PTTabBarGlassStateKey);
     if (!state || state.applying) return;
@@ -233,13 +253,9 @@ static void PTRestoreLiquidGlassTabBar(UIView *bar) {
 static BOOL PTIsVerifiedFiveItemTabHost(UIView *bar) {
     if (!bar) return NO;
     Class ttkTabBarClass=objc_getClass("TTKTabBar");
-    // TTKTabBar subclasses UITabBar, but its center Create control is not a
-    // UITabBarItem. Check the verified custom host before the public branch.
     if (ttkTabBarClass && [bar isKindOfClass:ttkTabBarClass]) {
         NSMutableArray<UIView *> *controls=[NSMutableArray array];
         PTCollectNativeTabControls(bar,controls,nil);
-        // The exact TTKTabBar class plus five visible native controls is the
-        // verified gate; no control is moved, replaced, or used for hit testing.
         return controls.count>=5;
     }
     if ([bar isKindOfClass:UITabBar.class]) return ((UITabBar *)bar).items.count==5;
@@ -281,10 +297,6 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
     CGRect frame=CGRectMake(12,(activeHeight-capsuleHeight)*.5,width-24,capsuleHeight);
     state.backdrop.frame=frame;
     [state.backdrop updateDarkMaterial:PTGlassNeedsDarkMaterial(bar)];
-    // Keep TikTok's native controls and containers untouched. Place the
-    // backdrop above any opaque background sibling but below the first direct
-    // child that owns a native control. Index zero can be visually invisible
-    // when TikTok puts a full-size opaque surface there.
     NSUInteger insertionIndex=bar.subviews.count;
     for (NSUInteger i=0;i<bar.subviews.count;i++) {
         UIView *subview=bar.subviews[i];
@@ -296,6 +308,8 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
     for (UIView *subview in [bar.subviews copy]) {
         if (subview!=state.backdrop && [subview.accessibilityIdentifier isEqualToString:@"TikTokTweakLiquidGlassTabBar"]) [subview removeFromSuperview];
     }
+    // Reassert only Home's visibility and stacking after TikTok rebuilds tabs.
+    PTKeepHomeTabIconVisible(bar,state.backdrop);
     PTRemoveFireTokTabButton(bar);
     CGFloat buttonSize=58;
     CGRect fireTokFrame=CGRectMake(width-buttonSize-10,(activeHeight-buttonSize)*.5,buttonSize,buttonSize);
@@ -316,8 +330,6 @@ static void PTApplyLiquidGlassTabBarsForController(UIViewController *controller,
     [visited addObject:controller];
     if ([controller isKindOfClass:UITabBarController.class]) {
         UITabBar *bar=((UITabBarController *)controller).tabBar;
-        // The controller-owned bar and its five public native items are the
-        // only verified target. Unknown/custom containers remain unchanged.
         if (bar.items.count==5) PTApplyLiquidGlassTabBar(bar);
     }
     if ([NSStringFromClass(controller.class) isEqualToString:@"TTKTabBarController_hmd_subfix_"] && controller.isViewLoaded) {
