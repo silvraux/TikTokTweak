@@ -4,7 +4,6 @@
 
 @interface PTGlassBackdropView : UIView
 @property(nonatomic,strong) UIVisualEffectView *materialView;
-@property(nonatomic,strong) CAShapeLayer *underline;
 @property(nonatomic,assign) BOOL darkMaterial;
 - (void)updateDarkMaterial:(BOOL)dark;
 @end
@@ -26,12 +25,6 @@
         _materialView.backgroundColor=UIColor.clearColor;
         _materialView.opaque=NO;
         [self addSubview:_materialView];
-        _underline=[CAShapeLayer layer];
-        _underline.fillColor=UIColor.clearColor.CGColor;
-        _underline.lineWidth=2;
-        _underline.lineCap=kCALineCapRound;
-        _underline.lineJoin=kCALineJoinRound;
-        [self.layer addSublayer:_underline];
         [self updateDarkMaterial:YES];
     }
     return self;
@@ -41,22 +34,12 @@
     self.darkMaterial=dark;
     self.materialView.effect=[UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemUltraThinMaterialDark : UIBlurEffectStyleSystemUltraThinMaterialLight];
     self.layer.borderColor=[UIColor colorWithWhite:dark ? 1 : 0 alpha:dark ? .24 : .14].CGColor;
-    self.underline.strokeColor=[UIColor colorWithWhite:dark ? 1 : .12 alpha:.78].CGColor;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.materialView.frame=self.bounds;
     CGFloat w=CGRectGetWidth(self.bounds), h=CGRectGetHeight(self.bounds);
     self.layer.cornerRadius=h*.5;
-    CGFloat inset=MIN(30,w*.15), y=MAX(2,h-7);
-    UIBezierPath *path=[UIBezierPath bezierPath];
-    [path moveToPoint:CGPointMake(inset,y)];
-    [path addCurveToPoint:CGPointMake(w-inset,y) controlPoint1:CGPointMake(w*.32,h-2) controlPoint2:CGPointMake(w*.68,h-2)];
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    self.underline.frame=self.bounds;
-    self.underline.path=path.CGPath;
-    [CATransaction commit];
 }
 @end
 

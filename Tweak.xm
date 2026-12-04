@@ -161,6 +161,58 @@ static char PTWallpaperPickerProfileKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
+static IMP PTOriginalLikeSetSelected=NULL;
+static void PTShowFireLike(UIView *button) {
+    UIWindow *window=button.window;
+    if (!window) return;
+    CGPoint center=[button convertPoint:CGPointMake(CGRectGetMidX(button.bounds),CGRectGetMidY(button.bounds)) toView:window];
+    UILabel *fire=[[UILabel alloc] initWithFrame:CGRectMake(0,0,96,96)];
+    fire.text=@"\U0001F525";
+    fire.font=[UIFont systemFontOfSize:72];
+    fire.textAlignment=NSTextAlignmentCenter;
+    fire.backgroundColor=UIColor.clearColor;
+    fire.userInteractionEnabled=NO;
+    fire.isAccessibilityElement=NO;
+    fire.layer.shadowColor=UIColor.blackColor.CGColor;
+    fire.layer.shadowOpacity=.35;
+    fire.layer.shadowRadius=5;
+    fire.layer.shadowOffset=CGSizeMake(0,2);
+    fire.center=center;
+    fire.transform=CGAffineTransformMakeScale(.35,.35);
+    fire.alpha=0;
+    [window addSubview:fire];
+    [UIView animateKeyframesWithDuration:.78 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:.22 animations:^{
+            fire.alpha=1;
+            fire.transform=CGAffineTransformMakeScale(1.18,1.18);
+        }];
+        [UIView addKeyframeWithRelativeStartTime:.22 relativeDuration:.45 animations:^{
+            fire.transform=CGAffineTransformRotate(CGAffineTransformMakeScale(.94,.94),-.08);
+        }];
+        [UIView addKeyframeWithRelativeStartTime:.67 relativeDuration:.33 animations:^{
+            fire.alpha=0;
+            fire.transform=CGAffineTransformMakeScale(1.35,1.35);
+        }];
+    } completion:^(__unused BOOL finished){ [fire removeFromSuperview]; }];
+}
+static void PTLikeSetSelectedHook(id self, SEL _cmd, BOOL selected) {
+    BOOL was=[self isSelected];
+    if (PTOriginalLikeSetSelected) ((void(*)(id,SEL,BOOL))PTOriginalLikeSetSelected)(self,_cmd,selected);
+    if (selected && !was) PTShowFireLike((UIView *)self);
+}
+static void PTInstallLikeAnimationHook(void) {
+    if (!PTIsTargetTikTokBuild() || PTOriginalLikeSetSelected) return;
+    Class cls=objc_getClass("AWEFeedVideoButton");
+    SEL selector=@selector(setSelected:);
+    Method method=PTDirectMethod(cls,selector);
+    if (method && PTMethodHasVoidBoolArgumentSignature(method))
+        PTOriginalLikeSetSelected=method_setImplementation(method,(IMP)PTLikeSetSelectedHook);
+    else if (!method) {
+        Method inherited=class_getInstanceMethod(cls,selector);
+        if (inherited && PTMethodHasVoidBoolArgumentSignature(inherited) && class_addMethod(cls,selector,(IMP)PTLikeSetSelectedHook,method_getTypeEncoding(inherited)))
+            PTOriginalLikeSetSelected=method_getImplementation(inherited);
+    }
+}
 static BOOL PTViewIsInsideActiveInboxHost(UIView *view) {
     for (UIView *candidate=view; candidate; candidate=candidate.superview) {
         if ([objc_getAssociatedObject(candidate,&PTInboxWallpaperActiveHostKey) boolValue]) return YES;
@@ -1305,6 +1357,7 @@ static void PTRefresh(void) {
         if (PTIsTargetTikTokBuild()) {
             PTForceTikTokDarkMode();
             PTInstallFYPLayoutHook();
+            PTInstallLikeAnimationHook();
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
                 if (![scene isKindOfClass:UIWindowScene.class]) continue;
                 if (scene.activationState!=UISceneActivationStateForegroundActive) continue;
@@ -1340,6 +1393,7 @@ static void PTInstallViewDidAppearHook(void) {
         PTInstallProfileBackgroundGateHooks();
         PTForceTikTokDarkMode();
         PTInstallFYPLayoutHook();
+        PTInstallLikeAnimationHook();
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
@@ -1348,6 +1402,7 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallProfileBackgroundGateHooks();
             PTForceTikTokDarkMode();
             PTInstallFYPLayoutHook();
+            PTInstallLikeAnimationHook();
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
             PTInstallSettingsEntryHooks();
