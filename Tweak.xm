@@ -1308,53 +1308,58 @@ static BOOL PTProfileHeaderLayoutEnabled(void) {
     NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:PTProfileHeaderLayoutKey];
     return value ? value.boolValue : YES;
 }
-static BOOL PTProfileHeaderMarker(UIView *view, NSArray<NSString *> *markers) {
-    if (!view) return NO;
-    NSString *marker=[NSString stringWithFormat:@"%@ %@ %@",NSStringFromClass(view.class),view.accessibilityIdentifier ?: @"",view.accessibilityLabel ?: @""].lowercaseString;
-    for (NSString *value in markers) if ([marker containsString:value]) return YES;
-    return NO;
-}
-static UIImageView *PTFindProfileAvatar(UIView *view, UIView *header) {
+static UIView *PTFindProfileViewOfClass(UIView *view, NSString *className) {
     if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UIImageView.class] && PTProfileHeaderMarker(view,@[@"avatar",@"profilephoto",@"profile_photo",@"headimage"])) {
-        CGRect frame=[view convertRect:view.bounds toView:header];
-        if (CGRectGetWidth(frame)>=40 && CGRectGetHeight(frame)>=40 && fabs(CGRectGetWidth(frame)-CGRectGetHeight(frame))<16) return (UIImageView *)view;
-    }
+    if ([NSStringFromClass(view.class) isEqualToString:className]) return view;
     for (UIView *subview in view.subviews) {
-        UIImageView *found=PTFindProfileAvatar(subview,header);
+        UIView *found=PTFindProfileViewOfClass(subview,className);
         if (found) return found;
     }
     return nil;
 }
-static BOOL PTProfileIdentityMarkerFound(UIView *view) {
-    if (!view || view.hidden || view.alpha<.05) return NO;
-    if (PTProfileHeaderMarker(view,@[@"username",@"user_name",@"signature",@"profilebio",@"profile_bio",@"followers",@"following"])) return YES;
-    for (UIView *subview in view.subviews) if (PTProfileIdentityMarkerFound(subview)) return YES;
-    return NO;
+static BOOL PTProfileViewContainsClass(UIView *view, NSString *className) {
+    return PTFindProfileViewOfClass(view,className)!=nil;
 }
-static UIView *PTFindProfileIdentityGroup(UIView *view, UIView *header) {
-    if (!view || view==header || view.hidden || view.alpha<.05) return nil;
-    if (([view isKindOfClass:UIStackView.class] || [view isKindOfClass:UIView.class]) && PTProfileIdentityMarkerFound(view)) {
-        CGRect frame=[view convertRect:view.bounds toView:header];
-        if (CGRectGetWidth(frame)>=80 && CGRectGetHeight(frame)>=24 && CGRectGetHeight(frame)<CGRectGetHeight(header.bounds)*.70) return view;
+static UIView *PTFindProfileHeaderView(UIView *topContainer) {
+    return PTFindProfileViewOfClass(topContainer,@"TTKProfileHeaderView");
+}
+static UIView *PTFindProfileAvatarSection(UIView *header) {
+    UIView *avatarContainer=PTFindProfileViewOfClass(header,@"TTKProfileAvatarContainerView");
+    if (!avatarContainer) return nil;
+    UIView *avatarSection=PTFindProfileViewOfClass(avatarContainer,@"TTKProfileAvatarSectionView");
+    return avatarSection ?: avatarContainer;
+}
+static UIView *PTFindProfileIdentityRow(UIView *header, UIView *avatarSection) {
+    UIView *username=PTFindProfileViewOfClass(header,@"TTKProfileQRCodeUserNameLabel");
+    if (!username || !avatarSection) return nil;
+    UIView *row=nil;
+    for (UIView *ancestor=username.superview; ancestor && ancestor!=header; ancestor=ancestor.superview) {
+        if (PTProfileViewContainsClass(ancestor,NSStringFromClass(avatarSection.class))) {
+            row=ancestor;
+            break;
+        }
     }
-    for (UIView *subview in view.subviews) {
-        UIView *found=PTFindProfileIdentityGroup(subview,header);
-        if (found) return found;
+    if (!row) return nil;
+    for (UIView *candidate in row.subviews) {
+        if (candidate!=avatarSection && PTProfileViewContainsClass(candidate,@"TTKProfileQRCodeUserNameLabel")) {
+            CGRect frame=[candidate convertRect:candidate.bounds toView:row];
+            if (CGRectGetWidth(frame)>=120 && CGRectGetHeight(frame)>=40 && CGRectGetHeight(frame)<=CGRectGetHeight(row.bounds)) return candidate;
+        }
     }
     return nil;
 }
 static void PTApplyProfileHeaderLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !PTProfileHeaderLayoutEnabled() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"] || !controller.isViewLoaded || !controller.view.window) return;
-    UIView *header=PTProfileWallpaperHostView(controller);
-    if (!header || ![NSStringFromClass(header.class) isEqualToString:@"TTKProfileHeaderTopContainerView"]) return;
-    UIImageView *avatar=PTFindProfileAvatar(header,header);
-    UIView *identity=PTFindProfileIdentityGroup(header,header);
+    UIView *topContainer=PTProfileWallpaperHostView(controller);
+    if (!topContainer || ![NSStringFromClass(topContainer.class) isEqualToString:@"TTKProfileHeaderTopContainerView"]) return;
+    UIView *header=PTFindProfileHeaderView(topContainer);
+    UIView *avatar=PTFindProfileAvatarSection(header);
+    UIView *identity=PTFindProfileIdentityRow(header,avatar);
     UIView *parent=avatar.superview;
-    if (!avatar || !identity || !parent || identity.superview!=parent || avatar==identity) return;
+    if (!header || !avatar || !identity || !parent || identity.superview!=parent || avatar==identity) return;
     CGRect avatarFrame=avatar.frame;
     CGRect identityFrame=identity.frame;
-    if (CGRectGetWidth(parent.bounds)<CGRectGetWidth(avatarFrame)+CGRectGetWidth(identityFrame)+48) return;
+    if (CGRectGetWidth(parent.bounds)<CGRectGetWidth(avatarFrame)+48 || CGRectGetHeight(avatarFrame)<40 || CGRectGetHeight(identityFrame)<40) return;
     NSValue *savedAvatar=objc_getAssociatedObject(avatar,&PTProfileHeaderAvatarBaseKey);
     NSValue *savedIdentity=objc_getAssociatedObject(identity,&PTProfileHeaderIdentityBaseKey);
     if (!savedAvatar) {
