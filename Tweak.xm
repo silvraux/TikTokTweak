@@ -689,6 +689,17 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
         NSIndexPath *path=[self.tableView indexPathForCell:cell];
         if (path) return path.section;
     }
+    // Current TikTok 47.6.0 renders “Settings and privacy” as the page title;
+    // the first table section is headed “Activity”. Insert the native FireTok
+    // row before that section rather than using a coordinate overlay.
+    if ([source respondsToSelector:@selector(tableView:titleForHeaderInSection:)]) {
+        for (NSInteger section=0;section<count;section++)
+            if ([[source tableView:self.tableView titleForHeaderInSection:section].lowercaseString isEqualToString:@"activity"]) return section-1;
+    }
+    for (NSInteger section=0;section<count;section++) {
+        UIView *header=[self.tableView headerViewForSection:section];
+        if (PTSettingsContainsText(header,@"Activity")) return section-1;
+    }
     return NSNotFound;
 }
 - (BOOL)install {
@@ -699,8 +710,9 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
     self.originalDataSource=source;
     self.originalDelegate=table.delegate;
     // FireTok is a synthetic native section immediately below Settings and privacy.
-    self.insertedBeforeSection=[self findSettingsPrivacySection]+1;
-    if (self.insertedBeforeSection<=0) return NO;
+    NSInteger settingsSection=[self findSettingsPrivacySection];
+    if (settingsSection==NSNotFound) return NO;
+    self.insertedBeforeSection=settingsSection+1;
     objc_setAssociatedObject(table,&PTSettingsTableProxyKey,self,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     table.dataSource=self;
     table.delegate=self;
@@ -818,7 +830,10 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
 
 static UITableView *PTFindSettingsTableView(UIView *view) {
     if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UITableView.class] && PTSettingsContainsText(view,@"Settings and privacy")) return (UITableView *)view;
+    if ([view isKindOfClass:UITableView.class] &&
+        (PTSettingsContainsText(view,@"Settings and privacy") || PTSettingsContainsText(view,@"Activity") ||
+         PTSettingsContainsText(view,@"Manage posts") || PTSettingsContainsText(view,@"Content preferences")))
+        return (UITableView *)view;
     for (UIView *subview in view.subviews) {
         UITableView *found=PTFindSettingsTableView(subview);
         if (found) return found;
