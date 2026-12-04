@@ -23,6 +23,7 @@ static CGFloat PTInboxWallpaperOpacity(void) {
 static UIWindow *PTWindow(void);
 static UIViewController *PTTop(void);
 static void PTRefreshInboxWallpaperViews(void);
+static void PTInstallSettingsEntryHooks(void);
 
 static BOOL PTIsTargetTikTokBuild(void) {
     NSDictionary *info=NSBundle.mainBundle.infoDictionary;
@@ -203,6 +204,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 + (instancetype)shared;
 - (void)openSettings;
 - (void)refresh;
+- (void)refreshForSettingsController:(UIViewController *)controller;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
@@ -336,6 +338,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)openSettings {
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
+    PTInstallSettingsEntryHooks();
     UIViewController *top=PTTop();
     if (!top || ![self isSettingsController:top]) return;
     PTProfileBackgroundSettingsController *controller=[[PTProfileBackgroundSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -349,8 +352,12 @@ static void PTRefreshInboxWallpaperViews(void) {
 }
 - (void)refresh {
     UIViewController *top=PTTop();
-    UIView *page=top.viewIfLoaded;
-    if (!page || ![self isSettingsController:top]) { [self.settingsEntry removeFromSuperview]; return; }
+    if (![self isSettingsController:top]) { [self.settingsEntry removeFromSuperview]; return; }
+    [self refreshForSettingsController:top];
+}
+- (void)refreshForSettingsController:(UIViewController *)controller {
+    UIView *page=controller.viewIfLoaded;
+    if (!page || ![self isSettingsController:controller]) return;
     if (!self.settingsEntry) {
         self.settingsEntry=[UIButton buttonWithType:UIButtonTypeSystem];
         self.settingsEntry.accessibilityIdentifier=@"TikTokTweakSettingsEntry";
@@ -376,11 +383,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     [page bringSubviewToFront:self.settingsEntry];
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
-    if (!controller) return NO;
-    NSString *title=(controller.title ?: controller.navigationItem.title).lowercaseString;
-    if ([title containsString:@"settings and privacy"]) return YES;
-    if ([self containsSettingsLabel:controller.viewIfLoaded]) return YES;
-    return [self containsSettingsLabel:controller.navigationController.navigationBar];
+    return controller && [NSStringFromClass(controller.class) isEqualToString:@"TTKSettingsViewController"];
 }
 - (BOOL)containsSettingsLabel:(UIView *)view {
     if (!view || view.hidden || view.alpha<.05) return NO;
@@ -390,6 +393,21 @@ static void PTRefreshInboxWallpaperViews(void) {
     return NO;
 }
 @end
+
+static IMP PTOriginalSettingsViewDidAppear=NULL;
+static void PTSettingsViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
+    if (PTOriginalSettingsViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalSettingsViewDidAppear)(self,_cmd,animated);
+    dispatch_async(dispatch_get_main_queue(),^{
+        [PTManager.shared refreshForSettingsController:(UIViewController *)self];
+    });
+}
+static void PTInstallSettingsEntryHooks(void) {
+    if (!PTIsTargetTikTokBuild() || PTOriginalSettingsViewDidAppear) return;
+    Class cls=objc_getClass("TTKSettingsViewController");
+    Method method=PTDirectMethod(cls,@selector(viewDidAppear:));
+    if (method && PTMethodHasVoidBoolArgumentSignature(method))
+        PTOriginalSettingsViewDidAppear=method_setImplementation(method,(IMP)PTSettingsViewDidAppearHook);
+}
 
 static UIWindow *PTWindow(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -411,6 +429,7 @@ static UIViewController *PTTop(void) {
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
         PTInstallInboxWallpaperHooks();
+        PTInstallSettingsEntryHooks();
         [PTManager.shared refresh];
         PTRefreshInboxWallpaperViews();
     });
@@ -420,6 +439,7 @@ static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     if (PTOriginalViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalViewDidAppear)(self,_cmd,animated);
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
+    PTInstallSettingsEntryHooks();
     PTRefresh();
 }
 static void PTInstallViewDidAppearHook(void) {
@@ -430,12 +450,14 @@ static void PTInstallViewDidAppearHook(void) {
     @autoreleasepool {
         PTInstallProfileBackgroundGateHooks();
         PTInstallInboxWallpaperHooks();
+        PTInstallSettingsEntryHooks();
         PTInstallViewDidAppearHook();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTInstallProfileBackgroundGateHooks();
             PTInstallInboxWallpaperHooks();
+            PTInstallSettingsEntryHooks();
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallInboxWallpaperHooks(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallInboxWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
     }
 }
