@@ -16,9 +16,14 @@ static NSString * const PTFYPLayoutEnabledKey = @"pt_fyp_layout_enabled";
 static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
 static NSString * const PTWelcomeShownKey = @"pt_firetok_welcome_shown";
-static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
+static NSNumber *PTTransientFYPLayoutOverride=nil;
+static NSNumber *PTTransientInboxWallpaperOverride=nil;
+static NSNumber *PTTransientProfileWallpaperOverride=nil;
+static NSNumber *PTTransientProfileBackgroundOverride=nil;
+static BOOL PTGateEnabled(void) { return PTTransientProfileBackgroundOverride ? PTTransientProfileBackgroundOverride.boolValue : [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
 static void PTSetGateEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTGatePreferenceKey]; }
 static BOOL PTFYPLayoutEnabled(void) {
+    if (PTTransientFYPLayoutOverride) return PTTransientFYPLayoutOverride.boolValue;
     NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:PTFYPLayoutEnabledKey];
     return value ? value.boolValue : YES;
 }
@@ -32,6 +37,7 @@ static NSString *PTProfileWallpaperPath(void) {
     return directory ? [directory URLByAppendingPathComponent:PTProfileWallpaperFilename].path : nil;
 }
 static BOOL PTInboxWallpaperEnabled(void) {
+    if (PTTransientInboxWallpaperOverride) return PTTransientInboxWallpaperOverride.boolValue && PTInboxWallpaperPath().length && [NSFileManager.defaultManager fileExistsAtPath:PTInboxWallpaperPath()];
     NSString *path=PTInboxWallpaperPath();
     return path.length && [NSFileManager.defaultManager fileExistsAtPath:path];
 }
@@ -40,6 +46,7 @@ static CGFloat PTInboxWallpaperOpacity(void) {
     return value ? MIN(.80,MAX(.12,[value doubleValue])) : .48;
 }
 static BOOL PTProfileWallpaperEnabled(void) {
+    if (PTTransientProfileWallpaperOverride) return PTTransientProfileWallpaperOverride.boolValue && PTProfileWallpaperPath().length && [NSFileManager.defaultManager fileExistsAtPath:PTProfileWallpaperPath()];
     NSString *path=PTProfileWallpaperPath();
     return path.length && [NSFileManager.defaultManager fileExistsAtPath:path];
 }
@@ -223,6 +230,7 @@ static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
 static char PTWallpaperPickerProfileKey;
 static char PTProfileMenuLongPressKey;
+static char PTProfileQuickControlsKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
@@ -622,6 +630,9 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)applyFYPLayoutNow;
 @end
 
+@interface PTFireTokQuickControlsController : UITableViewController
+@end
+
 @interface PTManager : NSObject
 @property(nonatomic,strong) UIButton *settingsEntry;
 @property(nonatomic,strong) NSTimer *settingsProbeTimer;
@@ -632,6 +643,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)probeSettingsMenus;
 - (void)refreshForSettingsController:(UIViewController *)controller;
 - (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
+- (void)openQuickControls;
 - (BOOL)installAnchoredFallbackForPage:(UIView *)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
@@ -970,6 +982,60 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 - (void)gateChanged:(UISwitch *)sender { if (!PTIsTargetTikTokBuild() || !PTProfileBackgroundHooksInstalled()) { sender.on=NO; PTSetGateEnabled(NO); return; } PTSetGateEnabled(sender.on); }
 @end
 
+@implementation PTFireTokQuickControlsController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"Quick Controls";
+    self.tableView.backgroundColor=UIColor.blackColor;
+    self.tableView.separatorColor=[UIColor colorWithWhite:1 alpha:.07];
+    self.tableView.tintColor=PTFireAccentColor();
+    self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Reset" style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
+}
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 4; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return @"Session-only controls"; }
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return @"These quick changes are kept in memory for this app session and do not overwrite FireTok Settings."; }
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"PTQuickControlCell"];
+    if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"PTQuickControlCell"];
+    NSArray<NSString *> *titles=@[@"FYP layout",@"Profile wallpaper",@"Inbox wallpaper",@"Profile background option"];
+    NSArray<NSString *> *details=@[@"Keep FireTok's left-side FYP arrangement active",@"Show the saved local profile image",@"Show the saved local Inbox image",@"Enable TikTok's verified profile-background hook"];
+    cell.textLabel.text=titles[indexPath.row];
+    cell.detailTextLabel.text=details[indexPath.row];
+    cell.textLabel.textColor=UIColor.whiteColor;
+    cell.detailTextLabel.textColor=[UIColor colorWithWhite:1 alpha:.62];
+    cell.backgroundColor=[UIColor colorWithWhite:.105 alpha:1];
+    UISwitch *toggle=[UISwitch new];
+    toggle.tag=indexPath.row;
+    toggle.on=(indexPath.row==0 ? PTFYPLayoutEnabled() : indexPath.row==1 ? PTProfileWallpaperEnabled() : indexPath.row==2 ? PTInboxWallpaperEnabled() : PTGateEnabled());
+    toggle.enabled=indexPath.row==0 ? PTIsTargetTikTokBuild() : indexPath.row==1 ? PTProfileWallpaperEnabled() : indexPath.row==2 ? PTInboxWallpaperEnabled() : PTIsTargetTikTokBuild() && PTProfileBackgroundHooksInstalled();
+    [toggle addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView=toggle;
+    cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    return cell;
+}
+- (void)toggleChanged:(UISwitch *)sender {
+    if (sender.tag==0) PTTransientFYPLayoutOverride=@(sender.on);
+    else if (sender.tag==1) PTTransientProfileWallpaperOverride=@(sender.on);
+    else if (sender.tag==2) PTTransientInboxWallpaperOverride=@(sender.on);
+    else PTTransientProfileBackgroundOverride=@(sender.on);
+    PTRefreshInboxWallpaperViews();
+    if (sender.tag==0) PTApplyFYPLayoutToVisibleRoots();
+    [self.tableView reloadData];
+}
+- (void)reset {
+    PTTransientFYPLayoutOverride=nil;
+    PTTransientProfileWallpaperOverride=nil;
+    PTTransientInboxWallpaperOverride=nil;
+    PTTransientProfileBackgroundOverride=nil;
+    PTRefreshInboxWallpaperViews();
+    PTApplyFYPLayoutToVisibleRoots();
+    [self.tableView reloadData];
+}
+@end
+
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
 - (instancetype)init {
@@ -1022,6 +1088,14 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
         navigation.modalPresentationStyle=UIModalPresentationPageSheet;
         [top presentViewController:navigation animated:YES completion:nil];
     }
+}
+- (void)openQuickControls {
+    UIViewController *top=PTTop();
+    if (!top || !top.view.window || top.presentedViewController) return;
+    PTFireTokQuickControlsController *controller=[[PTFireTokQuickControlsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    UINavigationController *navigation=[[UINavigationController alloc] initWithRootViewController:controller];
+    navigation.modalPresentationStyle=UIModalPresentationPageSheet;
+    [top presentViewController:navigation animated:YES completion:nil];
 }
 - (void)refresh {
     UIViewController *top=PTTop();
@@ -1123,6 +1197,37 @@ static UIControl *PTFindProfileMenuControl(UIView *view, UIView *root) {
         if (candidate) best=candidate;
     }
     return best;
+}
+
+static void PTInstallProfileQuickControls(void) {
+    if (!PTIsTargetTikTokBuild()) return;
+    UIViewController *top=PTTop();
+    if (![top isKindOfClass:objc_getClass("TTKProfileHomeViewController")] || !top.isViewLoaded || !top.view.window) return;
+    UIView *header=PTProfileWallpaperHostView(top);
+    if (!header || CGRectGetWidth(header.bounds)<180 || CGRectGetHeight(header.bounds)<80) return;
+    UIButton *button=objc_getAssociatedObject(header,&PTProfileQuickControlsKey);
+    if (!button) {
+        button=[UIButton buttonWithType:UIButtonTypeSystem];
+        button.accessibilityIdentifier=@"TikTokTweakProfileQuickControlsButton";
+        button.accessibilityLabel=@"FireTok quick controls";
+        button.accessibilityHint=@"Open temporary FireTok toggles";
+        button.layer.cornerCurve=kCACornerCurveContinuous;
+        button.layer.cornerRadius=20;
+        button.layer.borderWidth=1;
+        button.layer.borderColor=[UIColor colorWithRed:1 green:.42 blue:.12 alpha:.85].CGColor;
+        button.backgroundColor=[UIColor colorWithWhite:.04 alpha:.92];
+        UIImage *image=[UIImage systemImageNamed:@"circle.hexagongrid.fill"] ?: [UIImage systemImageNamed:@"flame.circle.fill"];
+        [button setImage:image forState:UIControlStateNormal];
+        [button setTintColor:PTFireAccentColor()];
+        button.imageView.contentMode=UIViewContentModeScaleAspectFit;
+        button.accessibilityTraits=UIAccessibilityTraitButton;
+        [button addTarget:PTManager.shared action:@selector(openQuickControls) forControlEvents:UIControlEventTouchUpInside];
+        objc_setAssociatedObject(header,&PTProfileQuickControlsKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [header addSubview:button];
+    }
+    CGFloat inset=12;
+    button.frame=CGRectMake(CGRectGetWidth(header.bounds)-52-inset,MAX(inset,CGRectGetHeight(header.bounds)-52-inset),40,40);
+    [header bringSubviewToFront:button];
 }
 
 static void PTInstallProfileMenuLongPress(void) {
@@ -1534,6 +1639,7 @@ static void PTRefresh(void) {
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
         PTInstallProfileMenuLongPress();
+        PTInstallProfileQuickControls();
         [PTManager.shared startSettingsProbe];
         [PTManager.shared refresh];
         PTRefreshInboxWallpaperViews();
@@ -1548,6 +1654,7 @@ static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     PTInstallProfileWallpaperHooks();
     PTInstallSettingsEntryHooks();
     PTInstallProfileMenuLongPress();
+    PTInstallProfileQuickControls();
     PTRefresh();
 }
 static void PTInstallViewDidAppearHook(void) {
@@ -1571,11 +1678,12 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallProfileWallpaperHooks();
             PTInstallSettingsEntryHooks();
             PTInstallProfileMenuLongPress();
+            PTInstallProfileQuickControls();
             PTRefresh();
         }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTInstallProfileQuickControls(); PTRefresh(); });
     }
 }
