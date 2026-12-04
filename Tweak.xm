@@ -700,7 +700,10 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
         UIView *header=[self.tableView headerViewForSection:section];
         if (PTSettingsContainsText(header,@"Activity")) return section-1;
     }
-    return NSNotFound;
+    // The settings controller has a single primary table even when its page
+    // title and section headers are rendered outside the table data source.
+    // Use its first section as the stable native insertion point.
+    return -1;
 }
 - (BOOL)install {
     UITableView *table=self.tableView;
@@ -830,10 +833,7 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
 
 static UITableView *PTFindSettingsTableView(UIView *view) {
     if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UITableView.class] &&
-        (PTSettingsContainsText(view,@"Settings and privacy") || PTSettingsContainsText(view,@"Activity") ||
-         PTSettingsContainsText(view,@"Manage posts") || PTSettingsContainsText(view,@"Content preferences")))
-        return (UITableView *)view;
+    if ([view isKindOfClass:UITableView.class]) return (UITableView *)view;
     for (UIView *subview in view.subviews) {
         UITableView *found=PTFindSettingsTableView(subview);
         if (found) return found;
@@ -1087,16 +1087,16 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
             [proxy restore];
             proxy=[PTSettingsTableProxy new];
             proxy.tableView=table;
-            if ([proxy install]) {
-                [self.settingsEntry removeFromSuperview];
-                return;
-            }
+            [proxy install];
+            [self.settingsEntry removeFromSuperview];
+            return;
         } else {
             [self.settingsEntry removeFromSuperview];
             return;
         }
     }
-    if ([self installAnchoredFallbackForPage:page]) return;
+    // Never fall back to a coordinate overlay on the settings page. A missing
+    // table mapping must leave TikTok's native settings layout unchanged.
     [self.settingsEntry removeFromSuperview];
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
@@ -1331,7 +1331,10 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
 static void PTApplyFYPLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window) return;
     // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
-    PTApplyFYPLayoutToInteractionRoot(PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView"));
+    PTHideFYPSubtitleViews(controller.view);
+    UIView *root=PTFindViewOfRuntimeClass(controller.view, @"TTKFeedInteractionRootView");
+    PTHideFYPSubtitleViews(root);
+    PTApplyFYPLayoutToInteractionRoot(root);
 }
 static NSUInteger PTApplyFYPLayoutToVisibleRoots(void) {
     if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled()) return 0;
@@ -1341,7 +1344,10 @@ static NSUInteger PTApplyFYPLayoutToVisibleRoots(void) {
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
             if (window.windowLevel!=UIWindowLevelNormal || window.hidden || window.alpha<=.01 || !window.rootViewController) continue;
             UIView *root=PTFindViewOfRuntimeClass(window, @"TTKFeedInteractionRootView");
-            if (root && PTApplyFYPLayoutToInteractionRoot(root)) applied++;
+            if (root) {
+                PTHideFYPSubtitleViews(root);
+                if (PTApplyFYPLayoutToInteractionRoot(root)) applied++;
+            }
         }
     }
     return applied;
