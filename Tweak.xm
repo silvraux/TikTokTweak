@@ -3,6 +3,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
+#import <math.h>
 #import <stdlib.h>
 
 static NSString * const PTGatePreferenceKey = @"pt_profile_bg_gate";
@@ -637,6 +638,7 @@ static UIColor *PTFireDeepColor(void) {
 }
 static UIView *PTFireTokHeaderView(CGFloat width) {
     UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,width,132)];
+    header.autoresizingMask=UIViewAutoresizingFlexibleWidth;
     header.backgroundColor=PTFireDeepColor();
     header.layer.cornerRadius=18;
     header.layer.masksToBounds=YES;
@@ -676,6 +678,16 @@ static UIView *PTFindExactSettingsTextView(UIView *view, NSString *text) {
     }
     return nil;
 }
+static UIView *PTFindUppermostExactSettingsTextView(UIView *view, NSString *text, UIView *root, UIView **best) {
+    if (!view || view.hidden || view.alpha<.05) return *best;
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) {
+        CGFloat candidateY=CGRectGetMinY([view convertRect:view.bounds toView:root]);
+        CGFloat bestY=*best ? CGRectGetMinY([*best convertRect:(*best).bounds toView:root]) : CGFLOAT_MAX;
+        if (!*best || candidateY<bestY) *best=view;
+    }
+    for (UIView *subview in view.subviews) PTFindUppermostExactSettingsTextView(subview,text,root,best);
+    return *best;
+}
 
 @implementation PTProfileBackgroundSettingsController
 - (void)viewDidLoad {
@@ -688,8 +700,18 @@ static UIView *PTFindExactSettingsTextView(UIView *view, NSString *text) {
     self.tableView.tintColor=PTFireAccentColor();
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=64;
-    self.tableView.tableHeaderView=PTFireTokHeaderView(CGRectGetWidth(self.tableView.bounds)-32);
+    self.tableView.tableHeaderView=PTFireTokHeaderView(MAX(320,CGRectGetWidth(self.view.bounds)));
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIView *header=self.tableView.tableHeaderView;
+    if (!header) return;
+    CGFloat width=CGRectGetWidth(self.tableView.bounds);
+    if (width>0 && fabs(CGRectGetWidth(header.frame)-width)>.5) {
+        header.frame=CGRectMake(0,0,width,132);
+        self.tableView.tableHeaderView=header;
+    }
 }
 - (void)close {
     UINavigationController *nav=self.navigationController;
@@ -1025,7 +1047,9 @@ static UIView *PTFindExactSettingsTextView(UIView *view, NSString *text) {
     CGFloat height=56, width=MAX(0,host.bounds.size.width-32);
     CGFloat y=MAX(12,host.bounds.size.height-height-12);
     if (list) {
-        UIView *accountMarker=PTFindExactSettingsTextView(list, @"Account");
+        UIView *accountMarker=nil;
+        PTFindUppermostExactSettingsTextView(list,@"Account",list,&accountMarker);
+        if (!accountMarker) accountMarker=PTFindExactSettingsTextView(list,@"Account");
         if (accountMarker) {
             CGRect markerRect=[accountMarker convertRect:accountMarker.bounds toView:list];
             y=MAX(8,CGRectGetMinY(markerRect)-height-10);
