@@ -1047,6 +1047,12 @@ static void PTApplyFYPLayout(UIViewController *controller) {
     // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
     PTApplyFYPLayoutToInteractionRoot(PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView"));
 }
+static UIView *PTFYPInteractionRootAncestor(UIView *view) {
+    Class rootClass=objc_getClass("TTKFeedInteractionRootView");
+    for (UIView *candidate=view; candidate; candidate=candidate.superview)
+        if (rootClass && [candidate isKindOfClass:rootClass]) return candidate;
+    return nil;
+}
 static void PTForceTikTokDarkMode(void) {
     if (!PTIsTargetTikTokBuild()) return;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -1057,6 +1063,7 @@ static void PTForceTikTokDarkMode(void) {
     }
 }
 static IMP PTOriginalFYPInteractionLayout=NULL;
+static IMP PTOriginalFYPInteractionStackLayout=NULL;
 static void PTFYPInteractionLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionLayout)(self,_cmd);
     UIView *root=(UIView *)self;
@@ -1064,18 +1071,36 @@ static void PTFYPInteractionLayoutHook(id self, SEL _cmd) {
     // TikTok performs additional nested stack/constraint layout after the root pass.
     dispatch_async(dispatch_get_main_queue(),^{ PTApplyFYPLayoutToInteractionRoot(root); });
 }
+static void PTFYPInteractionStackLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalFYPInteractionStackLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionStackLayout)(self,_cmd);
+    UIView *root=PTFYPInteractionRootAncestor((UIView *)self);
+    if (!root) return;
+    PTApplyFYPLayoutToInteractionRoot(root);
+    dispatch_async(dispatch_get_main_queue(),^{ PTApplyFYPLayoutToInteractionRoot(root); });
+}
 static void PTInstallFYPLayoutHook(void) {
-    if (!PTIsTargetTikTokBuild() || PTOriginalFYPInteractionLayout) return;
-    Class cls=objc_getClass("TTKFeedInteractionRootView");
+    if (!PTIsTargetTikTokBuild()) return;
     SEL selector=@selector(layoutSubviews);
-    Method method=PTDirectMethod(cls,selector);
-    if (method && PTMethodHasSimpleSignature(method,'v')) {
-        PTOriginalFYPInteractionLayout=method_setImplementation(method,(IMP)PTFYPInteractionLayoutHook);
-        return;
+    if (!PTOriginalFYPInteractionLayout) {
+        Class cls=objc_getClass("TTKFeedInteractionRootView");
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) PTOriginalFYPInteractionLayout=method_setImplementation(method,(IMP)PTFYPInteractionLayoutHook);
+        else {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalFYPInteractionLayout=method_getImplementation(inherited);
+        }
     }
-    Method inherited=class_getInstanceMethod(cls,selector);
-    if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionLayoutHook,method_getTypeEncoding(inherited)))
-        PTOriginalFYPInteractionLayout=method_getImplementation(inherited);
+    if (!PTOriginalFYPInteractionStackLayout) {
+        Class cls=objc_getClass("TTKFeedInteractionStackView");
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) PTOriginalFYPInteractionStackLayout=method_setImplementation(method,(IMP)PTFYPInteractionStackLayoutHook);
+        else {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionStackLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalFYPInteractionStackLayout=method_getImplementation(inherited);
+        }
+    }
 }
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
