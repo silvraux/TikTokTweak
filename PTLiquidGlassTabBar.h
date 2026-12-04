@@ -4,6 +4,10 @@
 
 @interface PTGlassBackdropView : UIView
 @property(nonatomic,strong) UIVisualEffectView *materialView;
+@property(nonatomic,strong) CAGradientLayer *orbitGradient;
+@property(nonatomic,strong) CAShapeLayer *orbitMask;
+@property(nonatomic,strong) CAShapeLayer *orbitSecondary;
+@property(nonatomic,strong) NSMutableArray<CALayer *> *orbitParticles;
 @property(nonatomic,assign) BOOL darkMaterial;
 - (void)updateDarkMaterial:(BOOL)dark;
 @end
@@ -20,8 +24,8 @@
         self.layer.cornerCurve=kCACornerCurveContinuous;
         self.layer.cornerRadius=18;
         self.layer.borderWidth=.7;
-        self.layer.borderColor=[UIColor colorWithRed:1 green:.55 blue:.70 alpha:.72].CGColor;
-        self.backgroundColor=[UIColor colorWithRed:.86 green:.02 blue:.25 alpha:.90];
+        self.layer.borderColor=[UIColor colorWithRed:1 green:.24 blue:.60 alpha:.82].CGColor;
+        self.backgroundColor=[UIColor colorWithRed:.08 green:.025 blue:.09 alpha:.94];
         [self setTitle:@"✦\nFireTok" forState:UIControlStateNormal];
         self.titleLabel.numberOfLines=2;
         self.titleLabel.textAlignment=NSTextAlignmentCenter;
@@ -53,6 +57,36 @@
         _materialView.backgroundColor=UIColor.clearColor;
         _materialView.opaque=NO;
         [self addSubview:_materialView];
+        _orbitGradient=[CAGradientLayer layer];
+        _orbitGradient.colors=@[(id)[UIColor colorWithRed:1 green:.12 blue:.42 alpha:.82].CGColor,
+            (id)[UIColor colorWithRed:1 green:.48 blue:.10 alpha:.72].CGColor,
+            (id)[UIColor colorWithRed:.55 green:.10 blue:1 alpha:.52].CGColor,
+            (id)[UIColor clearColor].CGColor];
+        _orbitGradient.startPoint=CGPointMake(0,0.5);
+        _orbitGradient.endPoint=CGPointMake(1,0.5);
+        _orbitMask=[CAShapeLayer layer];
+        _orbitMask.fillColor=UIColor.clearColor.CGColor;
+        _orbitMask.lineWidth=1.5;
+        _orbitMask.strokeColor=UIColor.whiteColor.CGColor;
+        _orbitGradient.mask=_orbitMask;
+        [self.layer addSublayer:_orbitGradient];
+        _orbitSecondary=[CAShapeLayer layer];
+        _orbitSecondary.fillColor=UIColor.clearColor.CGColor;
+        _orbitSecondary.lineWidth=.8;
+        _orbitSecondary.strokeColor=[UIColor colorWithRed:1 green:.32 blue:.68 alpha:.48].CGColor;
+        [self.layer addSublayer:_orbitSecondary];
+        _orbitParticles=[NSMutableArray array];
+        NSArray *particleColors=@[[UIColor colorWithRed:1 green:.24 blue:.62 alpha:.75], [UIColor colorWithRed:1 green:.55 blue:.16 alpha:.70], [UIColor colorWithRed:.58 green:.22 blue:1 alpha:.62]];
+        for (NSUInteger index=0;index<6;index++) {
+            CALayer *particle=[CALayer layer];
+            particle.backgroundColor=particleColors[index%particleColors.count].CGColor;
+            particle.cornerRadius=1.5+(index%2);
+            particle.shadowColor=particle.backgroundColor;
+            particle.shadowOpacity=.8;
+            particle.shadowRadius=4;
+            [_orbitParticles addObject:particle];
+            [self.layer addSublayer:particle];
+        }
         [self updateDarkMaterial:YES];
     }
     return self;
@@ -61,13 +95,32 @@
     if (self.materialView.effect && self.darkMaterial==dark) return;
     self.darkMaterial=dark;
     self.materialView.effect=[UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemUltraThinMaterialDark : UIBlurEffectStyleSystemUltraThinMaterialLight];
-    self.layer.borderColor=[UIColor colorWithWhite:dark ? 1 : 0 alpha:dark ? .24 : .14].CGColor;
+    self.layer.borderColor=[UIColor colorWithRed:dark ? 1 : .72 green:dark ? .20 : .10 blue:dark ? .48 : .28 alpha:dark ? .38 : .24].CGColor;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.materialView.frame=self.bounds;
     CGFloat h=CGRectGetHeight(self.bounds);
     self.layer.cornerRadius=h*.5;
+    self.orbitGradient.frame=self.bounds;
+    self.orbitMask.frame=self.bounds;
+    self.orbitMask.path=[UIBezierPath bezierPathWithOvalInRect:CGRectInset(self.bounds,3.5,4.5)].CGPath;
+    self.orbitSecondary.frame=self.bounds;
+    self.orbitSecondary.path=[UIBezierPath bezierPathWithOvalInRect:CGRectInset(self.bounds,8,9)].CGPath;
+    NSArray<NSValue *> *positions=@[
+        [NSValue valueWithCGPoint:CGPointMake(CGRectGetWidth(self.bounds)*.18,8)],
+        [NSValue valueWithCGPoint:CGPointMake(CGRectGetWidth(self.bounds)*.38,CGRectGetHeight(self.bounds)-7)],
+        [NSValue valueWithCGPoint:CGPointMake(CGRectGetWidth(self.bounds)*.57,7)],
+        [NSValue valueWithCGPoint:CGPointMake(CGRectGetWidth(self.bounds)*.76,CGRectGetHeight(self.bounds)-8)],
+        [NSValue valueWithCGPoint:CGPointMake(CGRectGetWidth(self.bounds)*.88,CGRectGetHeight(self.bounds)*.34)],
+        [NSValue valueWithCGPoint:CGPointMake(CGRectGetWidth(self.bounds)*.09,CGRectGetHeight(self.bounds)*.68)]
+    ];
+    for (NSUInteger index=0;index<self.orbitParticles.count;index++) {
+        CALayer *particle=self.orbitParticles[index];
+        CGPoint point=[positions[index] CGPointValue];
+        CGFloat size=3+(index%2);
+        particle.frame=CGRectMake(point.x-size*.5,point.y-size*.5,size,size);
+    }
 }
 @end
 
