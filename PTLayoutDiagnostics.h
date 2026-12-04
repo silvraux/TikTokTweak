@@ -136,6 +136,40 @@ static void PTDiagnosticController(PTDiagnosticState *s, UIViewController *contr
     for (NSUInteger i=0;i<children.count && s->controllers.count<256 && !s->full;i++)
         PTDiagnosticController(s,children[i],[path stringByAppendingFormat:@"/children[%lu]",(unsigned long)i],depth+1);
 }
+static UIView *PTDiagnosticFindGlassView(UIView *view) {
+    if (!view) return nil;
+    if ([view.accessibilityIdentifier isEqualToString:@"TikTokTweakLiquidGlassTabBar"]) return view;
+    for (UIView *child in view.subviews) {
+        UIView *found=PTDiagnosticFindGlassView(child);
+        if (found) return found;
+    }
+    return nil;
+}
+static void PTDiagnosticTabBarSummary(PTDiagnosticState *s, UIWindow *window) {
+    Class ttkClass=objc_getClass("TTKTabBar");
+    UIView *bar=PTFindTTKTabBar(window);
+    NSMutableArray<UIView *> *controls=[NSMutableArray array];
+    if (bar) PTCollectNativeTabControls(bar,controls,nil);
+    UIView *glass=PTDiagnosticFindGlassView(window);
+    PTDiagnosticAppend(s,@"\nTAB BAR RUNTIME SUMMARY\n");
+    PTDiagnosticAppend(s,@"  targetBuildGate=%d bundle=%@ shortVersion=%@ build=%@ ttkClassLoaded=%d\n",
+        PTIsTargetTikTokBuild(),NSBundle.mainBundle.bundleIdentifier ?: @"none",
+        NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"none",
+        NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"none",ttkClass!=Nil);
+    PTDiagnosticAppend(s,@"  discoveredBar=%d runtimeClass=%@ superClass=%@ attachedWindow=%d frameWindow=%@ bounds=%@ hidden=%d alpha=%.4g opaque=%d directSubviews=%lu visibleUIControls=%lu\n",
+        bar!=nil,PTDiagnosticClass(bar),bar ? PTDiagnosticClass(bar.superclass) : @"none",bar.window==window,
+        bar ? NSStringFromCGRect([bar convertRect:bar.bounds toView:window]) : @"zero",
+        bar ? NSStringFromCGRect(bar.bounds) : @"zero",bar.hidden,bar.alpha,bar.opaque,(unsigned long)bar.subviews.count,(unsigned long)controls.count);
+    PTDiagnosticAppend(s,@"  backdropFound=%d backdropClass=%@ backdropSuperviewIsBar=%d backdropFrameWindow=%@\n",
+        glass!=nil,PTDiagnosticClass(glass),glass && glass.superview==bar,
+        glass ? NSStringFromCGRect([glass convertRect:glass.bounds toView:window]) : @"zero");
+    if (bar) for (NSUInteger i=0;i<bar.subviews.count && i<32;i++) {
+        UIView *subview=bar.subviews[i];
+        PTDiagnosticAppend(s,@"  directSubview[%lu] class=%@ frame=%@ hidden=%d alpha=%.4g opaque=%d identifier=%@ controls=%d\n",
+            (unsigned long)i,PTDiagnosticClass(subview),NSStringFromCGRect(subview.frame),subview.hidden,subview.alpha,subview.opaque,
+            subview.accessibilityIdentifier ?: @"none",PTContainsNativeTabControl(subview,glass));
+    }
+}
 static NSString *PTLocalLayoutDiagnosticsPath(void) {
     NSURL *cache=[NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
     return [[cache URLByAppendingPathComponent:@"TikTokTweak" isDirectory:YES] URLByAppendingPathComponent:@"layout-hierarchy.txt"].path;
@@ -166,6 +200,7 @@ static BOOL PTCaptureLocalLayoutDiagnostics(NSError **error) {
             (unsigned long)PTDiagnosticByteLimit,(unsigned long)PTDiagnosticViewLimit,(unsigned long)PTDiagnosticDepthLimit,
             (unsigned long)candidates,chosen.isKeyWindow,PTDiagnosticClass(chosen.windowScene));
         PTDiagnosticController(&s,chosen.rootViewController,@"root",0);
+        PTDiagnosticTabBarSummary(&s,chosen);
         PTDiagnosticAppend(&s,@"\nVIEW HIERARCHY (preorder; includes hidden descendants)\n");
         for (UIView *view in s.views) { if (s.full) break; PTDiagnosticView(&s,view,chosen); }
         PTDiagnosticAppend(&s,@"\nEND indexedViews=%lu controllers=%lu viewNodeLimitReached=%d viewDepthOmitted=%d controllerNodeLimitReached=%d\n",
