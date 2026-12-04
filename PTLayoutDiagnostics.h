@@ -1,0 +1,202 @@
+#pragma once
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <errno.h>
+
+// Include only after PTIsTargetTikTokBuild(). No hooks, dispatch, or layout changes.
+static const NSUInteger PTDiagnosticByteLimit=1024*1024, PTDiagnosticViewLimit=2500, PTDiagnosticDepthLimit=40;
+struct PTDiagnosticState {
+    NSMutableData *output;
+    NSMutableArray<UIView *> *views;
+    NSMapTable<UIView *,NSString *> *paths;
+    NSHashTable<UIViewController *> *controllers;
+    BOOL full, depthCut;
+};
+static NSString *PTDiagnosticClass(id object) {
+    if (!object) return @"none";
+    NSString *name=NSStringFromClass(object_isClass(object) ? (Class)object : object_getClass(object));
+    return name.length>192 ? [[name substringToIndex:192] stringByAppendingString:@"..."] : name;
+}
+static BOOL PTDiagnosticFail(NSError **error, NSInteger code, NSString *message, NSError *cause) {
+    if (cause) message=[message stringByAppendingFormat:@" (%@ code %ld)",cause.domain,(long)cause.code];
+    if (error) *error=[NSError errorWithDomain:@"TikTokTweak.LocalLayoutDiagnostics" code:code
+                                     userInfo:@{NSLocalizedDescriptionKey:message}];
+    return NO;
+}
+static void PTDiagnosticAppend(PTDiagnosticState *s, NSString *format, ...) NS_FORMAT_FUNCTION(2,3);
+static void PTDiagnosticAppend(PTDiagnosticState *s, NSString *format, ...) {
+    if (s->full) return;
+    va_list args; va_start(args,format);
+    NSString *line=[[NSString alloc] initWithFormat:format arguments:args]; va_end(args);
+    NSData *bytes=[line dataUsingEncoding:NSUTF8StringEncoding];
+    if (s->output.length+bytes.length>PTDiagnosticByteLimit-128) {
+        [s->output appendData:[@"\nTRUNCATED: output byte limit reached.\n" dataUsingEncoding:NSUTF8StringEncoding]];
+        s->full=YES; return;
+    }
+    [s->output appendData:bytes];
+}
+static void PTDiagnosticCollect(PTDiagnosticState *s, UIView *view, NSString *path, NSUInteger depth) {
+    if (!view || s->views.count>=PTDiagnosticViewLimit || [s->paths objectForKey:view]) return;
+    [s->views addObject:view]; [s->paths setObject:path forKey:view];
+    NSArray<UIView *> *children=view.subviews;
+    if (depth>=PTDiagnosticDepthLimit) { if (children.count) s->depthCut=YES; return; }
+    for (NSUInteger i=0;i<children.count && s->views.count<PTDiagnosticViewLimit;i++)
+        PTDiagnosticCollect(s,children[i],[path stringByAppendingFormat:@"/subviews[%lu]",(unsigned long)i],depth+1);
+}
+static NSString *PTDiagnosticItem(PTDiagnosticState *s, id item) {
+    UIView *view=[item isKindOfClass:UIView.class] ? item :
+        ([item isKindOfClass:UILayoutGuide.class] ? ((UILayoutGuide *)item).owningView : nil);
+    NSString *path=view ? [s->paths objectForKey:view] : nil;
+    return [NSString stringWithFormat:@"%@:%@",PTDiagnosticClass(item),path ?: @"unindexed"];
+}
+static void PTDiagnosticAppearance(PTDiagnosticState *s, NSString *kind, UITabBarAppearance *a) {
+    PTDiagnosticAppend(s,@"  appearance %@ class=%@ effect=%@ backgroundColorPresent=%d shadowColorPresent=%d backgroundImagePresent=%d shadowImagePresent=%d layouts=%@,%@,%@\n",
+        kind,PTDiagnosticClass(a),PTDiagnosticClass(a.backgroundEffect),a.backgroundColor!=nil,a.shadowColor!=nil,
+        a.backgroundImage!=nil,a.shadowImage!=nil,PTDiagnosticClass(a.stackedLayoutAppearance),
+        PTDiagnosticClass(a.inlineLayoutAppearance),PTDiagnosticClass(a.compactInlineLayoutAppearance));
+}
+static void PTDiagnosticControl(PTDiagnosticState *s, UIControl *control) {
+    NSSet *targets=control.allTargets; NSUInteger targetCount=0, actionCount=0;
+    UIControlEvents events=control.allControlEvents;
+    PTDiagnosticAppend(s,@"  control enabled=%d selected=%d highlighted=%d eventMask=%lu targetCount=%lu\n",
+        control.enabled,control.selected,control.highlighted,(unsigned long)events,(unsigned long)targets.count);
+    for (id target in targets) {
+        if (targetCount++>=16 || actionCount>=32 || s->full) break;
+        BOOL responderChain=(target==NSNull.null);
+        PTDiagnosticAppend(s,@"  target class=%@\n",responderChain ? @"nil/responder-chain" : PTDiagnosticClass(target));
+        for (NSUInteger bit=0;bit<32 && actionCount<32 && !s->full;bit++) {
+            UIControlEvents event=((UIControlEvents)1)<<bit;
+            if (!(events & event)) continue;
+            for (NSString *action in [control actionsForTarget:responderChain ? nil : target forControlEvent:event]) {
+                if (actionCount++>=32 || s->full) break;
+                NSString *selector=action.length>192 ? [[action substringToIndex:192] stringByAppendingString:@"..."] : action;
+                PTDiagnosticAppend(s,@"    eventMask=%lu selector=%@\n",(unsigned long)event,selector);
+            }
+        }
+    }
+    if (targets.count>16 || actionCount>=32) PTDiagnosticAppend(s,@"  target/action enumeration capped (16 targets, 32 actions)\n");
+}
+static void PTDiagnosticView(PTDiagnosticState *s, UIView *view, UIWindow *window) {
+    CGRect frameWindow=view.superview ? [view.superview convertRect:view.frame toView:window] : window.bounds;
+    CGRect boundsWindow=[view convertRect:view.bounds toView:window];
+    UIResponder *owner=view.nextResponder; NSUInteger hops=0;
+    while (owner && ![owner isKindOfClass:UIViewController.class] && hops++<48) owner=owner.nextResponder;
+    if (![owner isKindOfClass:UIViewController.class]) owner=nil;
+    PTDiagnosticAppend(s,@"VIEW %@ class=%@ frameParent=%@ boundsLocal=%@ frameWindow=%@ boundsWindow=%@ safeAreaInsets=%@ safeAreaWindow=%@ hidden=%d alpha=%.4g opaque=%d clips=%d subviews=%lu nextResponder=%@ ownerController=%@\n",
+        [s->paths objectForKey:view],PTDiagnosticClass(view),NSStringFromCGRect(view.frame),NSStringFromCGRect(view.bounds),
+        NSStringFromCGRect(frameWindow),NSStringFromCGRect(boundsWindow),NSStringFromUIEdgeInsets(view.safeAreaInsets),
+        NSStringFromCGRect([view convertRect:UIEdgeInsetsInsetRect(view.bounds,view.safeAreaInsets) toView:window]),
+        view.hidden,view.alpha,view.opaque,view.clipsToBounds,(unsigned long)view.subviews.count,
+        PTDiagnosticClass(view.nextResponder),PTDiagnosticClass(owner));
+    CGAffineTransform t=view.transform; CATransform3D m=view.layer.transform;
+    PTDiagnosticAppend(s,@"  affine=[%.5g %.5g %.5g %.5g %.5g %.5g] layerTransform=[%.5g %.5g %.5g %.5g; %.5g %.5g %.5g %.5g; %.5g %.5g %.5g %.5g; %.5g %.5g %.5g %.5g] autoresizingMask=%lu translatesAutoresizingMask=%d\n",
+        t.a,t.b,t.c,t.d,t.tx,t.ty,m.m11,m.m12,m.m13,m.m14,m.m21,m.m22,m.m23,m.m24,
+        m.m31,m.m32,m.m33,m.m34,m.m41,m.m42,m.m43,m.m44,(unsigned long)view.autoresizingMask,view.translatesAutoresizingMaskIntoConstraints);
+    NSArray<NSLayoutConstraint *> *constraints=view.constraints;
+    PTDiagnosticAppend(s,@"  installedConstraintCount=%lu\n",(unsigned long)constraints.count);
+    for (NSUInteger i=0;i<MIN(constraints.count,(NSUInteger)16) && !s->full;i++) {
+        NSLayoutConstraint *c=constraints[i];
+        PTDiagnosticAppend(s,@"  constraint[%lu] class=%@ first=%@ attr=%ld relation=%ld second=%@ attr=%ld multiplier=%.5g constant=%.5g priority=%.5g active=%d\n",
+            (unsigned long)i,PTDiagnosticClass(c),PTDiagnosticItem(s,c.firstItem),(long)c.firstAttribute,(long)c.relation,
+            PTDiagnosticItem(s,c.secondItem),(long)c.secondAttribute,c.multiplier,c.constant,(double)c.priority,c.active);
+    }
+    if (constraints.count>16) PTDiagnosticAppend(s,@"  constraints omitted=%lu\n",(unsigned long)(constraints.count-16));
+    if ([view isKindOfClass:UIControl.class]) PTDiagnosticControl(s,(UIControl *)view);
+    if ([view isKindOfClass:UITabBar.class]) {
+        UITabBar *bar=(UITabBar *)view;
+        NSUInteger index=bar.selectedItem ? [bar.items indexOfObjectIdenticalTo:bar.selectedItem] : NSNotFound;
+        PTDiagnosticAppend(s,@"  TABBAR nativeFrameParent=%@ nativeBoundsWindow=%@ itemCount=%lu selectedIndex=%ld style=%ld translucent=%d positioning=%ld itemWidth=%.5g itemSpacing=%.5g tintPresent=%d barTintPresent=%d\n",
+            NSStringFromCGRect(bar.frame),NSStringFromCGRect([bar convertRect:bar.bounds toView:window]),(unsigned long)bar.items.count,
+            index==NSNotFound || !bar.selectedItem ? (long)-1 : (long)index,(long)bar.barStyle,bar.translucent,
+            (long)bar.itemPositioning,bar.itemWidth,bar.itemSpacing,bar.tintColor!=nil,bar.barTintColor!=nil);
+        PTDiagnosticAppearance(s,@"standard",bar.standardAppearance);
+        if (@available(iOS 15.0,*)) PTDiagnosticAppearance(s,@"scrollEdge",bar.scrollEdgeAppearance);
+    }
+}
+static void PTDiagnosticController(PTDiagnosticState *s, UIViewController *controller, NSString *path, NSUInteger depth) {
+    if (!controller || s->full || [s->controllers containsObject:controller]) return;
+    if (s->controllers.count>=256 || depth>32) { PTDiagnosticAppend(s,@"CONTROLLER TRUNCATED at %@\n",path); return; }
+    [s->controllers addObject:controller]; UIView *view=controller.viewIfLoaded;
+    NSString *viewPath=view ? [s->paths objectForKey:view] : nil;
+    PTDiagnosticAppend(s,@"CONTROLLER %@ class=%@ loaded=%d view=%@ viewPath=%@ attachedToCapturedWindow=%d children=%lu beingPresented=%d beingDismissed=%d\n",
+        path,PTDiagnosticClass(controller),view!=nil,PTDiagnosticClass(view),viewPath ?: @"unindexed",
+        view && view.window==s->views.firstObject,(unsigned long)controller.childViewControllers.count,controller.isBeingPresented,controller.isBeingDismissed);
+    if ([controller isKindOfClass:UITabBarController.class]) {
+        UITabBarController *tab=(UITabBarController *)controller;
+        PTDiagnosticAppend(s,@"  TABCONTROLLER selectedIndex=%lu controllerCount=%lu selectedClass=%@\n",
+            (unsigned long)tab.selectedIndex,(unsigned long)tab.viewControllers.count,PTDiagnosticClass(tab.selectedViewController));
+    }
+    if ([controller isKindOfClass:UINavigationController.class])
+        PTDiagnosticAppend(s,@"  NAVCONTROLLER visibleClass=%@ topClass=%@\n",PTDiagnosticClass(((UINavigationController *)controller).visibleViewController),PTDiagnosticClass(((UINavigationController *)controller).topViewController));
+    PTDiagnosticController(s,controller.presentedViewController,[path stringByAppendingString:@"/presented"],depth+1);
+    NSArray<UIViewController *> *children=controller.childViewControllers;
+    for (NSUInteger i=0;i<children.count && s->controllers.count<256 && !s->full;i++)
+        PTDiagnosticController(s,children[i],[path stringByAppendingFormat:@"/children[%lu]",(unsigned long)i],depth+1);
+}
+static NSString *PTLocalLayoutDiagnosticsPath(void) {
+    NSURL *cache=[NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    return [[cache URLByAppendingPathComponent:@"TikTokTweak" isDirectory:YES] URLByAppendingPathComponent:@"layout-hierarchy.txt"].path;
+}
+static BOOL PTCaptureLocalLayoutDiagnostics(NSError **error) {
+    if (error) *error=nil;
+    if (!NSThread.isMainThread) return PTDiagnosticFail(error,1,@"Capture must be explicitly requested on the main thread.",nil);
+    if (!PTIsTargetTikTokBuild()) return PTDiagnosticFail(error,2,@"Capture requires TikTok com.zhiliaoapp.musically 47.6.0 (476038).",nil);
+    @try {
+        UIWindow *chosen=nil; NSUInteger candidates=0;
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if (window.windowLevel!=UIWindowLevelNormal || window.hidden || window.alpha<=.01 || CGRectIsEmpty(window.bounds) || !window.rootViewController) continue;
+                candidates++;
+                CGFloat area=window.bounds.size.width*window.bounds.size.height;
+                CGFloat chosenArea=chosen ? chosen.bounds.size.width*chosen.bounds.size.height : 0;
+                if (!chosen || (window.isKeyWindow && !chosen.isKeyWindow) ||
+                    (window.isKeyWindow==chosen.isKeyWindow && area>chosenArea)) chosen=window;
+            }
+        }
+        if (!chosen) return PTDiagnosticFail(error,3,@"No visible normal-level window with a root controller in a foreground-active UIWindowScene. Bring the desired page onscreen and retry.",nil);
+        PTDiagnosticState s={}; s.output=[NSMutableData data]; s.views=[NSMutableArray array];
+        s.paths=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory|NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+        s.controllers=[NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory|NSPointerFunctionsObjectPointerPersonality];
+        PTDiagnosticCollect(&s,chosen,@"window",0);
+        PTDiagnosticAppend(&s,@"TikTokTweak local layout diagnostics v1\nTarget: com.zhiliaoapp.musically 47.6.0 (476038)\nStructural snapshot only; roles are NOT verified class mappings.\nLimits: bytes=%lu views=%lu viewDepth=%lu controllers=256 controllerDepth=32 constraintsPerView=16 targetsPerControl=16 actionsPerControl=32\nWindow selection: foreground-active, visible, normal; key preferred, then largest bounds. Candidates=%lu selectedKey=%d sceneClass=%@\n",
+            (unsigned long)PTDiagnosticByteLimit,(unsigned long)PTDiagnosticViewLimit,(unsigned long)PTDiagnosticDepthLimit,
+            (unsigned long)candidates,chosen.isKeyWindow,PTDiagnosticClass(chosen.windowScene));
+        PTDiagnosticController(&s,chosen.rootViewController,@"root",0);
+        PTDiagnosticAppend(&s,@"\nVIEW HIERARCHY (preorder; includes hidden descendants)\n");
+        for (UIView *view in s.views) { if (s.full) break; PTDiagnosticView(&s,view,chosen); }
+        PTDiagnosticAppend(&s,@"\nEND indexedViews=%lu controllers=%lu viewNodeLimitReached=%d viewDepthOmitted=%d controllerNodeLimitReached=%d\n",
+            (unsigned long)s.views.count,(unsigned long)s.controllers.count,s.views.count>=PTDiagnosticViewLimit,s.depthCut,s.controllers.count>=256);
+        NSString *path=PTLocalLayoutDiagnosticsPath();
+        if (!path.length) return PTDiagnosticFail(error,4,@"The app's Library/Caches directory is unavailable.",nil);
+        NSFileManager *fm=NSFileManager.defaultManager; NSError *cause=nil;
+        NSURL *destination=[NSURL fileURLWithPath:path], *directory=[destination URLByDeletingLastPathComponent];
+        // The capture must remain usable even when iOS rejects optional cache metadata.
+        // Create the directory first; protection and backup exclusion are best-effort.
+        if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:&cause])
+            return PTDiagnosticFail(error,5,@"Could not create the diagnostics cache directory.",cause);
+        NSDictionary *attributes=@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication};
+        [fm setAttributes:attributes ofItemAtPath:directory.path error:NULL];
+        [directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+        NSURL *staging=[directory URLByAppendingPathComponent:[NSString stringWithFormat:@".layout-hierarchy-%@.tmp",NSUUID.UUID.UUIDString]];
+        if (![s.output writeToURL:staging options:NSDataWritingAtomic error:&cause]) {
+            [fm removeItemAtURL:staging error:NULL];
+            return PTDiagnosticFail(error,6,@"Could not write the local hierarchy capture; the previous capture was not replaced.",cause);
+        }
+        [staging setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+        [fm setAttributes:attributes ofItemAtPath:staging.path error:NULL];
+        // Same-directory rename publishes the successfully written capture atomically.
+        if (rename(staging.path.fileSystemRepresentation,path.fileSystemRepresentation)!=0) {
+            int savedErrno=errno; [fm removeItemAtURL:staging error:NULL];
+            return PTDiagnosticFail(error,7,@"Could not atomically replace the capture; the previous capture was not replaced.",
+                [NSError errorWithDomain:NSPOSIXErrorDomain code:savedErrno userInfo:nil]);
+        }
+        return YES;
+    } @catch (__unused NSException *exception) {
+        // Exception names/reasons/descriptions can contain user data or object addresses.
+        return PTDiagnosticFail(error,8,@"UIKit or filesystem inspection raised an exception; no exception content was recorded. Retry after the page settles.",nil);
+    }
+}
