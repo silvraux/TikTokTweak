@@ -992,14 +992,11 @@ static UIView *PTFindViewOfRuntimeClass(UIView *view, NSString *className) {
     }
     return nil;
 }
-static BOOL PTIsFYPControllerScope(UIViewController *controller) {
-    BOOL feedRoot=NO, feedPage=NO;
-    for (UIViewController *candidate=controller; candidate; candidate=candidate.parentViewController) {
-        NSString *name=NSStringFromClass(candidate.class);
-        if ([name isEqualToString:@"AWEFeedRootViewController"]) feedRoot=YES;
-        if ([name isEqualToString:@"AWENewFeedTableViewController"]) feedPage=YES;
-    }
-    return feedRoot && feedPage;
+static BOOL PTHasExactAncestorClass(UIView *view, NSString *className) {
+    Class target=objc_getClass(className.UTF8String);
+    for (UIView *candidate=view.superview; candidate; candidate=candidate.superview)
+        if (target && [candidate isKindOfClass:target]) return YES;
+    return NO;
 }
 static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTransform baseTransform, CGPoint targetOrigin) {
     if (!group) return;
@@ -1008,11 +1005,12 @@ static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTr
     group.transform=CGAffineTransformTranslate(baseTransform,dx,dy);
 }
 static void PTApplyFYPLayout(UIViewController *controller) {
-    if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window || !PTIsFYPControllerScope(controller)) return;
+    if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window) return;
     // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
     UIView *interactionRoot=PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView");
     UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
-    if (!interactionRoot || !main) return;
+    // The capture showed this root directly inside AWEFeedViewCell; this prevents Inbox/Profile/Settings views from matching.
+    if (!interactionRoot || !main || !PTHasExactAncestorClass(interactionRoot,@"AWEFeedViewCell")) return;
     UIView *actions=nil, *creatorAndCaption=nil;
     NSMutableArray *pending=[NSMutableArray arrayWithObject:main];
     while (pending.count) {
