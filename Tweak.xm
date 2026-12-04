@@ -798,14 +798,14 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
         UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:identifier];
         if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
         cell.textLabel.text=@"FireTok";
-        cell.detailTextLabel.text=@"FYP layout, wallpapers, and effects";
+        cell.detailTextLabel.text=@"Local settings";
         cell.imageView.image=[UIImage systemImageNamed:@"flame.fill"];
-        cell.imageView.tintColor=PTFireAccentColor();
-        cell.textLabel.textColor=UIColor.whiteColor;
-        cell.detailTextLabel.textColor=[UIColor colorWithWhite:1 alpha:.62];
-        cell.backgroundColor=[UIColor colorWithRed:.12 green:.025 blue:.015 alpha:1];
+        cell.imageView.tintColor=UIColor.secondaryLabelColor;
+        cell.textLabel.textColor=UIColor.labelColor;
+        cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
+        cell.backgroundColor=UIColor.clearColor;
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
-        cell.tintColor=[UIColor colorWithWhite:1 alpha:.62];
+        cell.tintColor=UIColor.secondaryLabelColor;
         cell.selectionStyle=UITableViewCellSelectionStyleDefault;
         for (UIGestureRecognizer *gesture in [cell.gestureRecognizers copy]) [cell removeGestureRecognizer:gesture];
         [cell addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(fireTokCellTapped:)]];
@@ -1103,15 +1103,15 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
         self.settingsEntry.accessibilityIdentifier=@"FireTokAnchoredSettingsRow";
         UIButtonConfiguration *configuration=[UIButtonConfiguration plainButtonConfiguration];
         configuration.title=@"FireTok";
-        configuration.subtitle=@"FYP layout, wallpapers, and effects";
+        configuration.subtitle=@"Local settings";
         configuration.image=[UIImage systemImageNamed:@"flame.fill"];
         configuration.imagePlacement=NSDirectionalRectEdgeLeading;
         configuration.imagePadding=12;
         configuration.contentInsets=NSDirectionalEdgeInsetsMake(7,16,7,16);
-        configuration.baseForegroundColor=UIColor.whiteColor;
+        configuration.baseForegroundColor=UIColor.labelColor;
         self.settingsEntry.configuration=configuration;
-        self.settingsEntry.backgroundColor=[UIColor colorWithRed:.12 green:.025 blue:.015 alpha:1];
-        self.settingsEntry.layer.cornerRadius=10;
+        self.settingsEntry.backgroundColor=UIColor.clearColor;
+        self.settingsEntry.layer.cornerRadius=0;
         [self.settingsEntry addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
     }
     CGRect rowRect=[row convertRect:row.bounds toView:scroll];
@@ -1119,7 +1119,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     CGFloat x=CGRectGetMinX(rowRect);
     if (width<CGRectGetWidth(scroll.bounds)*.5) { x=16; width=MAX(0,CGRectGetWidth(scroll.bounds)-32); }
     CGFloat height=MAX(52,CGRectGetHeight(rowRect));
-    CGFloat y=CGRectGetMaxY(rowRect)+8;
+    CGFloat y=CGRectGetMaxY(rowRect)+1;
     self.settingsEntry.frame=CGRectMake(x,y,width,height);
     if (self.settingsEntry.superview!=scroll) {
         [self.settingsEntry removeFromSuperview];
