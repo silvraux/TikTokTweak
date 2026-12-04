@@ -134,7 +134,6 @@ static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
 static char PTProfileWallpaperButtonKey;
 static char PTWallpaperPickerProfileKey;
-static char PTTabBarAccentLineKey;
 static char PTTabBarGlassKey;
 static char PTTabBarUnderlineKey;
 static IMP PTOriginalTableCellLayout=NULL;
