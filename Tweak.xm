@@ -242,6 +242,7 @@ static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
 static IMP PTOriginalLiquidGlassTabBarLayout=NULL;
+static IMP PTOriginalLiquidGlassTabBarDidMoveToWindow=NULL;
 static IMP PTOriginalLikeSetSelected=NULL;
 static IMP PTOriginalLikeSendActions=NULL;
 static IMP PTOriginalLikeTouchesEnded=NULL;
@@ -651,19 +652,37 @@ static void PTLiquidGlassTabBarLayoutHook(id self, SEL _cmd) {
     if (PTOriginalLiquidGlassTabBarLayout) ((void(*)(id,SEL))PTOriginalLiquidGlassTabBarLayout)(self,_cmd);
     PTApplyLiquidGlassTabBar((UIView *)self);
 }
+static void PTLiquidGlassTabBarDidMoveToWindowHook(id self, SEL _cmd) {
+    if (PTOriginalLiquidGlassTabBarDidMoveToWindow) ((void(*)(id,SEL))PTOriginalLiquidGlassTabBarDidMoveToWindow)(self,_cmd);
+    dispatch_async(dispatch_get_main_queue(),^{ PTApplyLiquidGlassTabBar((UIView *)self); });
+}
 static void PTInstallLiquidGlassTabBarHook(void) {
-    if (!PTIsTargetTikTokBuild() || PTOriginalLiquidGlassTabBarLayout) return;
+    if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("TTKTabBar");
     if (!cls) return;
     SEL selector=@selector(layoutSubviews);
-    Method method=PTDirectMethod(cls,selector);
-    if (method && PTMethodHasSimpleSignature(method,'v')) {
-        PTOriginalLiquidGlassTabBarLayout=method_setImplementation(method,(IMP)PTLiquidGlassTabBarLayoutHook);
-    } else {
-        Method inherited=class_getInstanceMethod(cls,selector);
-        if (inherited && PTMethodHasSimpleSignature(inherited,'v') &&
-            class_addMethod(cls,selector,(IMP)PTLiquidGlassTabBarLayoutHook,method_getTypeEncoding(inherited)))
-            PTOriginalLiquidGlassTabBarLayout=method_getImplementation(inherited);
+    if (!PTOriginalLiquidGlassTabBarLayout) {
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) {
+            PTOriginalLiquidGlassTabBarLayout=method_setImplementation(method,(IMP)PTLiquidGlassTabBarLayoutHook);
+        } else {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') &&
+                class_addMethod(cls,selector,(IMP)PTLiquidGlassTabBarLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalLiquidGlassTabBarLayout=method_getImplementation(inherited);
+        }
+    }
+    if (!PTOriginalLiquidGlassTabBarDidMoveToWindow) {
+        SEL attachSelector=@selector(didMoveToWindow);
+        Method method=PTDirectMethod(cls,attachSelector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) {
+            PTOriginalLiquidGlassTabBarDidMoveToWindow=method_setImplementation(method,(IMP)PTLiquidGlassTabBarDidMoveToWindowHook);
+        } else {
+            Method inherited=class_getInstanceMethod(cls,attachSelector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') &&
+                class_addMethod(cls,attachSelector,(IMP)PTLiquidGlassTabBarDidMoveToWindowHook,method_getTypeEncoding(inherited)))
+                PTOriginalLiquidGlassTabBarDidMoveToWindow=method_getImplementation(inherited);
+        }
     }
 }
 

@@ -61,6 +61,7 @@
     if (self.materialView.effect && self.darkMaterial==dark) return;
     self.darkMaterial=dark;
     self.materialView.effect=[UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemUltraThinMaterialDark : UIBlurEffectStyleSystemUltraThinMaterialLight];
+    self.materialView.backgroundColor=[UIColor colorWithWhite:1 alpha:dark ? .055 : .035];
     self.layer.borderColor=[UIColor colorWithWhite:dark ? 1 : 0 alpha:dark ? .24 : .14].CGColor;
 }
 - (void)layoutSubviews {
@@ -146,7 +147,10 @@ static BOOL PTIsVerifiedFiveItemTabHost(UIView *bar) {
     if (![NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"]) return NO;
     NSMutableArray<UIView *> *controls=[NSMutableArray array];
     PTCollectNativeTabControls(bar,controls,nil);
-    return controls.count==5;
+    // TikTok may add hidden/auxiliary UIControls to this host. The exact
+    // TTKTabBar class plus five visible native controls is the verified gate;
+    // no control is moved, replaced, or used for hit testing.
+    return controls.count>=5;
 }
 static void PTApplyLiquidGlassTabBar(UIView *bar) {
     if (!NSThread.isMainThread || !PTIsTargetTikTokBuild()) return;
