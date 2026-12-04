@@ -18,11 +18,12 @@ static BOOL PTInboxWallpaperEnabled(void) {
 }
 static CGFloat PTInboxWallpaperOpacity(void) {
     id value=[NSUserDefaults.standardUserDefaults objectForKey:PTInboxWallpaperOpacityKey];
-    return value ? MIN(.65,MAX(.12,[value doubleValue])) : .30;
+    return value ? MIN(.80,MAX(.12,[value doubleValue])) : .48;
 }
 static UIWindow *PTWindow(void);
 static UIViewController *PTTop(void);
 static void PTRefreshInboxWallpaperViews(void);
+static void PTInstallInboxWallpaperButton(UIViewController *controller);
 static void PTInstallSettingsEntryHooks(void);
 
 static BOOL PTIsTargetTikTokBuild(void) {
@@ -101,17 +102,22 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 
 static char PTInboxWallpaperViewKey;
 static char PTInboxWallpaperPathKey;
-static char PTInboxOriginalScrollColorKey;
+static char PTInboxOriginalSurfaceColorKey;
+static char PTInboxWallpaperButtonKey;
 static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
     if (!view) return;
-    if ([view isKindOfClass:UIScrollView.class]) {
-        id saved=objc_getAssociatedObject(view,&PTInboxOriginalScrollColorKey);
+    BOOL preserve=[view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class] ||
+        [view isKindOfClass:UIImageView.class] || [view isKindOfClass:UIVisualEffectView.class];
+    BOOL surface=[view isKindOfClass:UIScrollView.class] || [view isKindOfClass:UITableViewCell.class] ||
+        [view isKindOfClass:UICollectionViewCell.class] || !preserve;
+    if (surface) {
+        id saved=objc_getAssociatedObject(view,&PTInboxOriginalSurfaceColorKey);
         if (clear) {
-            if (!saved) objc_setAssociatedObject(view,&PTInboxOriginalScrollColorKey,view.backgroundColor ?: NSNull.null,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (!saved) objc_setAssociatedObject(view,&PTInboxOriginalSurfaceColorKey,view.backgroundColor ?: NSNull.null,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             view.backgroundColor=UIColor.clearColor;
         } else if (saved) {
             view.backgroundColor=(saved==NSNull.null) ? nil : saved;
-            objc_setAssociatedObject(view,&PTInboxOriginalScrollColorKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(view,&PTInboxOriginalSurfaceColorKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     for (UIView *subview in view.subviews) PTSetScrollSurfaces(subview,clear);
@@ -119,10 +125,12 @@ static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
 static void PTApplyInboxWallpaper(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKInboxWidgetViewController"] || !controller.isViewLoaded) return;
     UIView *root=controller.view;
+    PTInstallInboxWallpaperButton(controller);
     UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
     if (!PTInboxWallpaperEnabled()) {
         wallpaper.hidden=YES;
         PTSetScrollSurfaces(root,NO);
+        PTInstallInboxWallpaperButton(controller);
         return;
     }
     NSString *path=PTInboxWallpaperPath();
@@ -147,6 +155,7 @@ static void PTApplyInboxWallpaper(UIViewController *controller) {
     if (wallpaper.superview!=root) [root insertSubview:wallpaper atIndex:0];
     else [root sendSubviewToBack:wallpaper];
     PTSetScrollSurfaces(root,YES);
+    PTInstallInboxWallpaperButton(controller);
 }
 
 static IMP PTOriginalInboxViewDidLoad=NULL;
@@ -199,12 +208,16 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)wallpaperOpacityChanged:(UISlider *)sender;
 @end
 
-@interface PTManager : NSObject
+@interface PTManager : NSObject <PHPickerViewControllerDelegate>
 @property(nonatomic,strong) UIButton *settingsEntry;
+@property(nonatomic,weak) UIViewController *inboxPresenter;
 + (instancetype)shared;
 - (void)openSettings;
 - (void)refresh;
 - (void)refreshForSettingsController:(UIViewController *)controller;
+- (void)showInboxWallpaperActions:(UIButton *)sender;
+- (void)openInboxWallpaperPickerFromController:(UIViewController *)controller;
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
@@ -262,7 +275,7 @@ static void PTRefreshInboxWallpaperViews(void) {
         cell.detailTextLabel.text=@"Lower opacity helps keep Inbox text readable";
         UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(0,0,145,32)];
         slider.minimumValue=.12f;
-        slider.maximumValue=.65f;
+        slider.maximumValue=.80f;
         slider.value=(float)PTInboxWallpaperOpacity();
         slider.enabled=PTInboxWallpaperEnabled();
         [slider addTarget:self action:@selector(wallpaperOpacityChanged:) forControlEvents:UIControlEventValueChanged];
@@ -333,6 +346,35 @@ static void PTRefreshInboxWallpaperViews(void) {
 }
 @end
 
+static void PTInstallInboxWallpaperButton(UIViewController *controller) {
+    if (!controller.isViewLoaded || ![NSStringFromClass(controller.class) isEqualToString:@"TTKInboxWidgetViewController"]) return;
+    UIView *root=controller.view;
+    UIButton *button=objc_getAssociatedObject(controller,&PTInboxWallpaperButtonKey);
+    if (!button) {
+        button=[UIButton buttonWithType:UIButtonTypeSystem];
+        button.accessibilityIdentifier=@"TikTokTweakInboxWallpaperButton";
+        button.accessibilityLabel=@"Inbox wallpaper options";
+        UIButtonConfiguration *configuration=[UIButtonConfiguration filledButtonConfiguration];
+        configuration.image=[UIImage systemImageNamed:@"photo"];
+        configuration.baseForegroundColor=UIColor.whiteColor;
+        configuration.baseBackgroundColor=[UIColor colorWithWhite:0 alpha:.58];
+        configuration.contentInsets=NSDirectionalEdgeInsetsMake(0,0,0,0);
+        button.configuration=configuration;
+        button.layer.cornerRadius=18;
+        button.clipsToBounds=YES;
+        [button addTarget:PTManager.shared action:@selector(showInboxWallpaperActions:) forControlEvents:UIControlEventTouchUpInside];
+        objc_setAssociatedObject(controller,&PTInboxWallpaperButtonKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    PTManager.shared.inboxPresenter=controller;
+    if (button.superview!=root) [root addSubview:button];
+    CGFloat size=36;
+    CGFloat x=MAX(12,CGRectGetWidth(root.bounds)-94);
+    CGFloat y=root.safeAreaInsets.top+8;
+    button.frame=CGRectMake(x,y,size,size);
+    button.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleBottomMargin;
+    [root bringSubviewToFront:button];
+}
+
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
 - (void)openSettings {
@@ -384,6 +426,57 @@ static void PTRefreshInboxWallpaperViews(void) {
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
     return controller && [NSStringFromClass(controller.class) isEqualToString:@"TTKSettingsViewController"];
+}
+- (void)showInboxWallpaperActions:(UIButton *)sender {
+    UIResponder *responder=sender;
+    while (responder && ![responder isKindOfClass:UIViewController.class]) responder=responder.nextResponder;
+    if ([responder isKindOfClass:UIViewController.class]) self.inboxPresenter=(UIViewController *)responder;
+    UIViewController *presenter=self.inboxPresenter;
+    if (!presenter) return;
+    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:@"Inbox wallpaper" message:@"Choose a photo to show behind the Inbox on this device." preferredStyle:UIAlertControllerStyleActionSheet];
+    NSString *chooseTitle=PTInboxWallpaperEnabled() ? @"Choose or replace wallpaper" : @"Choose wallpaper";
+    [sheet addAction:[UIAlertAction actionWithTitle:chooseTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [self openInboxWallpaperPickerFromController:presenter];
+    }]];
+    if (PTInboxWallpaperEnabled()) [sheet addAction:[UIAlertAction actionWithTitle:@"Remove wallpaper" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        NSString *path=PTInboxWallpaperPath();
+        if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+        PTRefreshInboxWallpaperViews();
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UIPopoverPresentationController *popover=sheet.popoverPresentationController;
+    if (popover) { popover.sourceView=sender; popover.sourceRect=sender.bounds; }
+    [presenter presentViewController:sheet animated:YES completion:nil];
+}
+- (void)openInboxWallpaperPickerFromController:(UIViewController *)controller {
+    if (!PTIsTargetTikTokBuild() || !controller) return;
+    PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init];
+    configuration.filter=[PHPickerFilter imagesFilter];
+    configuration.selectionLimit=1;
+    PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];
+    picker.delegate=self;
+    [controller presentViewController:picker animated:YES completion:nil];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSItemProvider *provider=results.firstObject.itemProvider;
+    if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return;
+    __weak typeof(self) weakSelf=self;
+    [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error) {
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (!image || error) return;
+            NSData *data=UIImageJPEGRepresentation(image,.90);
+            NSString *path=PTInboxWallpaperPath();
+            NSError *writeError=nil;
+            if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [weakSelf.inboxPresenter presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            PTRefreshInboxWallpaperViews();
+        });
+    }];
 }
 - (BOOL)containsSettingsLabel:(UIView *)view {
     if (!view || view.hidden || view.alpha<.05) return NO;
