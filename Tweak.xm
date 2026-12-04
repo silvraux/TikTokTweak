@@ -1327,8 +1327,8 @@ static UIView *PTFindProfileHeaderView(UIView *topContainer) {
 static UIView *PTFindProfileAvatarSection(UIView *header) {
     UIView *avatarContainer=PTFindProfileViewOfClass(header,@"TTKProfileAvatarContainerView");
     if (!avatarContainer) return nil;
-    UIView *avatarSection=PTFindProfileViewOfClass(avatarContainer,@"TTKProfileAvatarSectionView");
-    return avatarSection ?: avatarContainer;
+    if (!PTFindProfileViewOfClass(avatarContainer,@"TTKProfileAvatarSectionView")) return nil;
+    return avatarContainer;
 }
 static UIView *PTFindProfileIdentityRow(UIView *header, UIView *avatarSection) {
     UIView *username=PTFindProfileViewOfClass(header,@"TTKProfileQRCodeUserNameLabel");
