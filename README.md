@@ -8,9 +8,9 @@ The Inbox screen has a photo button for choosing or removing a wallpaper without
 
 The Settings and privacy screen has a TikTokTweak settings entry with independent Inbox controls. Select one still image from Photos. The tweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos-library access.
 
-## Profile header wallpaper
+## Profile banner wallpaper
 
-A photo button appears in the user's own profile header. It offers choose/replace and remove actions. A separate `TTKProfileHomeViewController` hook applies the image to the confirmed `headerTopContainerView` when available, with a header-only fallback. A separate opacity slider and remove action are also available in TikTokTweak settings. The selected image is stored independently from the Inbox wallpaper.
+A photo button appears in the user's own profile banner area. It offers choose/replace and remove actions. A separate `TTKProfileHomeViewController` hook targets the verified `TTKProfileHeaderTopContainerView` returned by `headerTopContainerView`; it does not fall back to tinting the entire profile page. A separate opacity slider and remove action are also available in TikTokTweak settings. The selected image is stored independently from the Inbox wallpaper.
 
 Both wallpaper features are device-local display customizations. Images are not uploaded or synced to TikTok, do not change what other users see, and do not affect individual DM/chat wallpapers. The profile feature applies only to the signed-in user's own profile; it does not hook other people's profile pages.
 
@@ -20,7 +20,7 @@ The same settings screen retains a switch for TikTok's local `ABTestCodeGen -pro
 
 ## Limitations and testing
 
-The expanded Inbox host and profile header behavior need on-device validation in ESign on the exact TikTok build. TikTok's internal view hierarchy can vary, so a successful CI build alone cannot guarantee every Inbox section or every profile header surface is transparent on-device. Verify photo selection, header/suggestions coverage, opacity, removal, and switching between tabs. Confirm the profile image remains local and appears only on the signed-in user's own profile.
+The expanded Inbox host and profile banner behavior need on-device validation in ESign on the exact TikTok build. TikTok's internal view hierarchy can vary, so a successful CI build alone cannot guarantee every Inbox section or every banner surface is transparent on-device. Verify photo selection, header/suggestions coverage, opacity, removal, and switching between tabs. Confirm the banner image remains local and appears only on the signed-in user's own profile.
 
 A successful CI build is not an on-device test. Confirm profile-background UI-gate behavior separately; its device and server acceptance remain unverified.
 

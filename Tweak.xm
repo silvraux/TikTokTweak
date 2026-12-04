@@ -140,7 +140,7 @@ static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
         id saved=objc_getAssociatedObject(view,&PTInboxOriginalSurfaceColorKey);
         if (clear) {
             if (!saved) objc_setAssociatedObject(view,&PTInboxOriginalSurfaceColorKey,view.backgroundColor ?: NSNull.null,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            view.backgroundColor=UIColor.clearColor;
+            if (view.backgroundColor && CGColorGetAlpha(view.backgroundColor.CGColor)>.001) view.backgroundColor=UIColor.clearColor;
         } else if (saved) {
             view.backgroundColor=(saved==NSNull.null) ? nil : saved;
             objc_setAssociatedObject(view,&PTInboxOriginalSurfaceColorKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -150,6 +150,13 @@ static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
 }
 static void PTApplyInboxWallpaper(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKInboxWidgetViewController"] || !controller.isViewLoaded) return;
+    if (!controller.view.window) {
+        UIImageView *inactiveWallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
+        inactiveWallpaper.hidden=YES;
+        UIView *inactiveHost=objc_getAssociatedObject(controller,&PTInboxWallpaperHostKey);
+        if (inactiveHost) PTSetScrollSurfaces(inactiveHost,NO);
+        return;
+    }
     UIView *host=PTInboxWallpaperHostView(controller);
     if (!host) return;
     UIView *oldHost=objc_getAssociatedObject(controller,&PTInboxWallpaperHostKey);
@@ -188,7 +195,7 @@ static void PTApplyInboxWallpaper(UIViewController *controller) {
     wallpaper.hidden=(wallpaper.image==nil);
     wallpaper.frame=host.bounds;
     if (wallpaper.superview!=host) [host insertSubview:wallpaper atIndex:0];
-    else [host sendSubviewToBack:wallpaper];
+    else if (host.subviews.firstObject!=wallpaper) [host sendSubviewToBack:wallpaper];
     PTSetScrollSurfaces(host,YES);
     PTInstallInboxWallpaperButton(controller);
 }
@@ -229,7 +236,7 @@ static void PTApplyProfileWallpaper(UIViewController *controller) {
     wallpaper.alpha=PTProfileWallpaperOpacity();
     wallpaper.hidden=(wallpaper.image==nil);
     if (wallpaper.superview!=host) [host insertSubview:wallpaper atIndex:0];
-    else [host sendSubviewToBack:wallpaper];
+    else if (host.subviews.firstObject!=wallpaper) [host sendSubviewToBack:wallpaper];
     PTSetScrollSurfaces(host,YES);
     PTInstallProfileWallpaperButton(controller);
 }
@@ -347,13 +354,13 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section==0) return @"TikTok profile background";
     if (section==1) return @"Inbox wallpaper";
-    if (section==2) return @"Profile header wallpaper";
+    if (section==2) return @"Profile banner wallpaper";
     return @"Scope and use";
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section==0) return @"This switch changes two local TikTok UI gates only. TikTok controls account eligibility and whether a save is accepted.";
     if (section==1) return @"Inbox wallpaper is stored on this device and shown behind the main Inbox list in TikTok 47.6.0 build 476038. It is not uploaded or synced, and it does not change individual chat wallpapers.";
-    if (section==2) return @"Profile wallpaper is stored on this device and shown behind your own profile header only. It is not uploaded or visible to other users. Use the slider to balance the image against header text and controls.";
+    if (section==2) return @"Profile banner wallpaper is stored on this device and shown behind your own profile banner area only. It is not uploaded or visible to other users. Use the slider to balance the image against banner text and controls.";
     return @"Inbox and profile wallpapers are independent local display customizations. Removing either image restores that area to TikTok's normal appearance.";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -375,7 +382,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     } else if ((indexPath.section==1 || indexPath.section==2) && indexPath.row==0) {
         BOOL profile=indexPath.section==2;
         BOOL enabled=profile ? PTProfileWallpaperEnabled() : PTInboxWallpaperEnabled();
-        cell.textLabel.text=profile ? (enabled ? @"Choose or replace wallpaper" : @"Choose profile wallpaper") : (enabled ? @"Choose or replace wallpaper" : @"Choose Inbox wallpaper");
+        cell.textLabel.text=profile ? (enabled ? @"Choose or replace banner wallpaper" : @"Choose profile banner wallpaper") : (enabled ? @"Choose or replace wallpaper" : @"Choose Inbox wallpaper");
         cell.detailTextLabel.text=enabled ? @"Image saved on this device" : @"Select an image from Photos";
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     } else if (indexPath.section==1 && indexPath.row==1) {
@@ -395,7 +402,7 @@ static void PTRefreshInboxWallpaperViews(void) {
         cell.textLabel.textColor=PTInboxWallpaperEnabled() ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
     } else if (indexPath.section==2 && indexPath.row==1) {
         cell.textLabel.text=@"Wallpaper opacity";
-        cell.detailTextLabel.text=@"Lower opacity helps keep profile text readable";
+        cell.detailTextLabel.text=@"Lower opacity helps keep banner text readable";
         UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(0,0,145,32)];
         slider.minimumValue=.12f;
         slider.maximumValue=.80f;
@@ -405,7 +412,7 @@ static void PTRefreshInboxWallpaperViews(void) {
         cell.accessoryView=slider;
         cell.selectionStyle=UITableViewCellSelectionStyleNone;
     } else if (indexPath.section==2) {
-        cell.textLabel.text=@"Remove profile wallpaper";
+        cell.textLabel.text=@"Remove profile banner wallpaper";
         cell.detailTextLabel.text=PTProfileWallpaperEnabled() ? @"Delete the locally saved image" : @"No wallpaper is currently selected";
         cell.textLabel.textColor=PTProfileWallpaperEnabled() ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
     } else {
@@ -525,11 +532,12 @@ static void PTInstallInboxWallpaperButton(UIViewController *controller) {
 static void PTInstallProfileWallpaperButton(UIViewController *controller) {
     if (!controller.isViewLoaded || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"]) return;
     UIView *root=PTProfileWallpaperHostView(controller);
+    if (!root) return;
     UIButton *button=objc_getAssociatedObject(controller,&PTProfileWallpaperButtonKey);
     if (!button) {
         button=[UIButton buttonWithType:UIButtonTypeSystem];
-        button.accessibilityIdentifier=@"TikTokTweakProfileWallpaperButton";
-        button.accessibilityLabel=@"Profile wallpaper options";
+        button.accessibilityIdentifier=@"TikTokTweakProfileBannerWallpaperButton";
+        button.accessibilityLabel=@"Profile banner wallpaper options";
         UIButtonConfiguration *configuration=[UIButtonConfiguration filledButtonConfiguration];
         configuration.image=[UIImage systemImageNamed:@"photo"];
         configuration.baseForegroundColor=UIColor.whiteColor;
@@ -548,7 +556,7 @@ static void PTInstallProfileWallpaperButton(UIViewController *controller) {
     CGFloat y=root==controller.view ? root.safeAreaInsets.top+8 : 8;
     button.frame=CGRectMake(x,y,size,size);
     button.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleBottomMargin;
-    [root bringSubviewToFront:button];
+    if (root.subviews.lastObject!=button) [root bringSubviewToFront:button];
 }
 
 @implementation PTManager
@@ -640,8 +648,8 @@ static void PTInstallProfileWallpaperButton(UIViewController *controller) {
     if ([responder isKindOfClass:UIViewController.class]) self.profilePresenter=(UIViewController *)responder;
     UIViewController *presenter=self.profilePresenter;
     if (!presenter) return;
-    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:@"Profile wallpaper" message:@"Choose a photo to show behind your profile header on this device only." preferredStyle:UIAlertControllerStyleActionSheet];
-    NSString *chooseTitle=PTProfileWallpaperEnabled() ? @"Choose or replace wallpaper" : @"Choose wallpaper";
+    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:@"Profile banner wallpaper" message:@"Choose a photo to show behind the banner area on your profile on this device only." preferredStyle:UIAlertControllerStyleActionSheet];
+    NSString *chooseTitle=PTProfileWallpaperEnabled() ? @"Choose or replace banner wallpaper" : @"Choose banner wallpaper";
     [sheet addAction:[UIAlertAction actionWithTitle:chooseTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [self openProfileWallpaperPickerFromController:presenter];
     }]];
@@ -734,11 +742,21 @@ static UIView *PTInboxWallpaperHostView(UIViewController *controller) {
 }
 static UIView *PTProfileWallpaperHostView(UIViewController *controller) {
     SEL selector=sel_registerName("headerTopContainerView");
+    Class bannerClass=objc_getClass("TTKProfileHeaderTopContainerView");
     if ([controller respondsToSelector:selector]) {
         UIView *header=((UIView *(*)(id,SEL))objc_msgSend)(controller,selector);
-        if ([header isKindOfClass:UIView.class]) return header;
+        if (header && [header isKindOfClass:UIView.class] && (!bannerClass || [header isKindOfClass:bannerClass])) return header;
     }
-    return controller.view;
+    if (bannerClass && controller.isViewLoaded) {
+        NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:controller.view];
+        while (pending.count) {
+            UIView *view=pending.lastObject;
+            [pending removeLastObject];
+            if ([view isKindOfClass:bannerClass]) return view;
+            [pending addObjectsFromArray:view.subviews];
+        }
+    }
+    return nil;
 }
 static UIViewController *PTTop(void) {
     UIViewController *controller=PTWindow().rootViewController;
