@@ -637,76 +637,6 @@ static void PTRefreshInboxWallpaperViews(void) {
 static UIColor *PTFireAccentColor(void) {
     return [UIColor colorWithRed:.98 green:.30 blue:.08 alpha:1];
 }
-static UIColor *PTFireDeepColor(void) {
-    return [UIColor colorWithRed:.20 green:.035 blue:.018 alpha:1];
-}
-@interface PTFireTokHeaderView : UIView
-@property(nonatomic,strong) CAGradientLayer *gradientLayer;
-@end
-
-@implementation PTFireTokHeaderView
-- (instancetype)initWithFrame:(CGRect)frame {
-    self=[super initWithFrame:frame];
-    if (!self) return nil;
-    self.backgroundColor=PTFireDeepColor();
-    self.layer.cornerRadius=18;
-    self.layer.maskedCorners=kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner;
-    self.layer.masksToBounds=YES;
-    self.gradientLayer=[CAGradientLayer layer];
-    self.gradientLayer.colors=@[(id)[UIColor colorWithRed:.35 green:.055 blue:.018 alpha:.96].CGColor,
-        (id)[UIColor colorWithRed:.12 green:.018 blue:.012 alpha:.99].CGColor];
-    self.gradientLayer.startPoint=CGPointMake(0,0);
-    self.gradientLayer.endPoint=CGPointMake(1,1);
-    [self.layer addSublayer:self.gradientLayer];
-
-    UIImageView *flame=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"flame.fill"]];
-    flame.translatesAutoresizingMaskIntoConstraints=NO;
-    flame.tintColor=PTFireAccentColor();
-    flame.contentMode=UIViewContentModeScaleAspectFit;
-    flame.accessibilityLabel=@"FireTok flame";
-    [self addSubview:flame];
-    UILabel *title=[UILabel new];
-    title.translatesAutoresizingMaskIntoConstraints=NO;
-    title.text=@"FireTok";
-    title.textColor=UIColor.whiteColor;
-    title.font=[UIFont systemFontOfSize:24 weight:UIFontWeightBold];
-    [self addSubview:title];
-    UILabel *subtitle=[UILabel new];
-    subtitle.translatesAutoresizingMaskIntoConstraints=NO;
-    subtitle.text=@"Local TikTok customizations";
-    subtitle.textColor=[UIColor colorWithWhite:1 alpha:.72];
-    subtitle.font=[UIFont systemFontOfSize:14 weight:UIFontWeightRegular];
-    [self addSubview:subtitle];
-    UIView *edge=[UIView new];
-    edge.translatesAutoresizingMaskIntoConstraints=NO;
-    edge.backgroundColor=[PTFireAccentColor() colorWithAlphaComponent:.78];
-    [self addSubview:edge];
-    [NSLayoutConstraint activateConstraints:@[
-        [flame.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:18],
-        [flame.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        [flame.widthAnchor constraintEqualToConstant:54], [flame.heightAnchor constraintEqualToConstant:54],
-        [title.leadingAnchor constraintEqualToAnchor:flame.trailingAnchor constant:16],
-        [title.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16],
-        [title.topAnchor constraintEqualToAnchor:self.topAnchor constant:25],
-        [subtitle.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-        [subtitle.trailingAnchor constraintEqualToAnchor:title.trailingAnchor],
-        [subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:3],
-        [edge.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [edge.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [edge.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        [edge.heightAnchor constraintEqualToConstant:2]
-    ]];
-    return self;
-}
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    self.gradientLayer.frame=self.bounds;
-}
-@end
-
-static UIView *PTMakeFireTokHeaderView(CGFloat width) {
-    return [[PTFireTokHeaderView alloc] initWithFrame:CGRectMake(0,0,width,132)];
-}
 static char PTSettingsTableProxyKey;
 static NSInteger PTSettingsOriginalSectionForProxySection(NSInteger section, NSInteger insertedBeforeSection) {
     return section>insertedBeforeSection ? section-1 : section;
@@ -923,24 +853,13 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     [super viewDidLoad];
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
-    self.title=@"FireTok settings";
+    self.title=@"TikTokTweak Settings";
     self.tableView.backgroundColor=UIColor.blackColor;
     self.tableView.separatorColor=[UIColor colorWithWhite:1 alpha:.07];
     self.tableView.tintColor=PTFireAccentColor();
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=60;
-    self.tableView.tableHeaderView=PTMakeFireTokHeaderView(CGRectGetWidth(self.tableView.bounds));
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
-}
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    UIView *header=self.tableView.tableHeaderView;
-    if (!header) return;
-    CGFloat width=CGRectGetWidth(self.tableView.bounds);
-    if (width>0 && (fabs(CGRectGetWidth(header.frame)-width)>.5 || fabs(CGRectGetHeight(header.frame)-132)>.5)) {
-        header.frame=CGRectMake(0,0,width,132);
-        self.tableView.tableHeaderView=header;
-    }
 }
 - (void)close {
     UINavigationController *nav=self.navigationController;
