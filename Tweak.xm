@@ -629,6 +629,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)startSettingsProbe;
 - (void)probeSettingsMenus;
 - (void)refreshForSettingsController:(UIViewController *)controller;
+- (BOOL)installAnchoredFallbackForPage:(UIView *)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
@@ -895,6 +896,28 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
     return nil;
 }
 
+static UIView *PTFindSettingsAnchorView(UIView *view) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:@"settings and privacy"]) return view;
+    if ([view.accessibilityLabel.lowercaseString containsString:@"settings and privacy"]) return view;
+    for (UIView *subview in view.subviews) {
+        UIView *found=PTFindSettingsAnchorView(subview);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut) {
+    UIView *row=anchor;
+    UIScrollView *scroll=nil;
+    for (UIView *candidate=anchor; candidate; candidate=candidate.superview) {
+        if ([candidate isKindOfClass:UITableViewCell.class] || [candidate isKindOfClass:UICollectionViewCell.class]) row=candidate;
+        if ([candidate isKindOfClass:UIScrollView.class]) { scroll=(UIScrollView *)candidate; break; }
+    }
+    if (scrollOut) *scrollOut=scroll;
+    return row;
+}
+
 @implementation PTProfileBackgroundSettingsController
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -1069,6 +1092,48 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
     }
     [self refreshForSettingsController:top];
 }
+- (BOOL)installAnchoredFallbackForPage:(UIView *)page {
+    UIView *anchor=PTFindSettingsAnchorView(page);
+    if (!anchor) return NO;
+    UIScrollView *scroll=nil;
+    UIView *row=PTFindSettingsAnchorRow(anchor,&scroll);
+    if (!scroll || !row || row==scroll) return NO;
+    if (!self.settingsEntry) {
+        self.settingsEntry=[UIButton buttonWithType:UIButtonTypeSystem];
+        self.settingsEntry.accessibilityIdentifier=@"FireTokAnchoredSettingsRow";
+        UIButtonConfiguration *configuration=[UIButtonConfiguration plainButtonConfiguration];
+        configuration.title=@"FireTok";
+        configuration.subtitle=@"FYP layout, wallpapers, and effects";
+        configuration.image=[UIImage systemImageNamed:@"flame.fill"];
+        configuration.imagePlacement=NSDirectionalRectEdgeLeading;
+        configuration.imagePadding=12;
+        configuration.contentInsets=NSDirectionalEdgeInsetsMake(7,16,7,16);
+        configuration.baseForegroundColor=UIColor.whiteColor;
+        self.settingsEntry.configuration=configuration;
+        self.settingsEntry.backgroundColor=[UIColor colorWithRed:.12 green:.025 blue:.015 alpha:1];
+        self.settingsEntry.layer.cornerRadius=10;
+        [self.settingsEntry addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
+    }
+    CGRect rowRect=[row convertRect:row.bounds toView:scroll];
+    CGFloat width=CGRectGetWidth(rowRect);
+    CGFloat x=CGRectGetMinX(rowRect);
+    if (width<CGRectGetWidth(scroll.bounds)*.5) { x=16; width=MAX(0,CGRectGetWidth(scroll.bounds)-32); }
+    CGFloat height=MAX(52,CGRectGetHeight(rowRect));
+    CGFloat y=CGRectGetMaxY(rowRect)+8;
+    self.settingsEntry.frame=CGRectMake(x,y,width,height);
+    if (self.settingsEntry.superview!=scroll) {
+        [self.settingsEntry removeFromSuperview];
+        [scroll addSubview:self.settingsEntry];
+    }
+    CGSize contentSize=scroll.contentSize;
+    CGFloat requiredHeight=CGRectGetMaxY(self.settingsEntry.frame)+8;
+    if (requiredHeight>contentSize.height) {
+        contentSize.height=requiredHeight;
+        scroll.contentSize=contentSize;
+    }
+    [scroll bringSubviewToFront:self.settingsEntry];
+    return YES;
+}
 - (void)refreshForSettingsController:(UIViewController *)controller {
     UIView *page=controller.viewIfLoaded;
     if (!page || ![self isSettingsController:controller]) return;
@@ -1088,6 +1153,7 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
             return;
         }
     }
+    if ([self installAnchoredFallbackForPage:page]) return;
     [self.settingsEntry removeFromSuperview];
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
