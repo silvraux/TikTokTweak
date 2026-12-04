@@ -1025,8 +1025,8 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
         configuration.subtitle=@"Local settings";
         configuration.image=[UIImage systemImageNamed:@"flame.fill"];
         configuration.imagePlacement=NSDirectionalRectEdgeLeading;
-        configuration.imagePadding=12;
-        configuration.contentInsets=NSDirectionalEdgeInsetsMake(7,16,7,16);
+        configuration.imagePadding=8;
+        configuration.contentInsets=NSDirectionalEdgeInsetsMake(7,4,7,16);
         configuration.baseForegroundColor=UIColor.labelColor;
         self.settingsEntry.configuration=configuration;
         self.settingsEntry.backgroundColor=UIColor.clearColor;
@@ -1245,8 +1245,16 @@ static UIView *PTFindFYPSearchContainer(UIView *label, UIView *root) {
 static void PTHideFYPSubtitleViews(UIView *view) {
     if (!view) return;
     NSString *className=NSStringFromClass(view.class);
-    if ([className rangeOfString:@"Subtitle" options:NSCaseInsensitiveSearch].location!=NSNotFound &&
-        [className rangeOfString:@"Description" options:NSCaseInsensitiveSearch].location==NSNotFound) view.hidden=YES;
+    NSString *identifier=view.accessibilityIdentifier.lowercaseString ?: @"";
+    NSString *accessibilityLabel=view.accessibilityLabel.lowercaseString ?: @"";
+    BOOL isSubtitle=[className rangeOfString:@"Subtitle" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
+        [className rangeOfString:@"ClosedCaption" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
+        [className rangeOfString:@"Caption" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
+        [identifier containsString:@"subtitle"] || [identifier containsString:@"caption"] ||
+        [accessibilityLabel containsString:@"subtitle"] || [accessibilityLabel containsString:@"closed caption"];
+    BOOL isDescription=[className rangeOfString:@"Description" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
+        [identifier containsString:@"description"] || [accessibilityLabel containsString:@"description"];
+    if (isSubtitle && !isDescription) view.hidden=YES;
     for (UIView *subview in view.subviews) PTHideFYPSubtitleViews(subview);
 }
 static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
@@ -1292,6 +1300,7 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
     search.hidden=YES;
     PTHideFYPSubtitleViews(interactionRoot);
+    if (interactionRoot.superview) PTHideFYPSubtitleViews(interactionRoot.superview);
     objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return YES;
 }
