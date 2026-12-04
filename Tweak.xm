@@ -1087,10 +1087,12 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     PTInstallInboxWallpaperHooks();
     PTInstallSettingsEntryHooks();
     UIViewController *top=PTTop();
-    if (!top || ![self isSettingsController:top]) return;
+    BOOL settingsPage=[self isSettingsController:top];
+    BOOL profilePage=[top isKindOfClass:objc_getClass("TTKProfileHomeViewController")];
+    if (!top || (!settingsPage && !profilePage)) return;
     PTProfileBackgroundSettingsController *controller=[[PTProfileBackgroundSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     controller.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
-    if (top.navigationController) [top.navigationController pushViewController:controller animated:YES];
+    if (settingsPage && top.navigationController) [top.navigationController pushViewController:controller animated:YES];
     else {
         UINavigationController *navigation=[[UINavigationController alloc] initWithRootViewController:controller];
         navigation.modalPresentationStyle=UIModalPresentationPageSheet;
@@ -1217,8 +1219,8 @@ static void PTInstallProfileQuickControls(void) {
     if (!button) {
         button=[UIButton buttonWithType:UIButtonTypeSystem];
         button.accessibilityIdentifier=@"TikTokTweakProfileQuickControlsButton";
-        button.accessibilityLabel=@"FireTok quick controls";
-        button.accessibilityHint=@"Open temporary FireTok toggles";
+        button.accessibilityLabel=@"FireTok settings";
+        button.accessibilityHint=@"Open the full local FireTok settings menu";
         button.layer.cornerCurve=kCACornerCurveContinuous;
         button.layer.cornerRadius=20;
         button.layer.borderWidth=1;
@@ -1229,7 +1231,7 @@ static void PTInstallProfileQuickControls(void) {
         [button setTintColor:PTFireAccentColor()];
         button.imageView.contentMode=UIViewContentModeScaleAspectFit;
         button.accessibilityTraits=UIAccessibilityTraitButton;
-        [button addTarget:PTManager.shared action:@selector(openQuickControls) forControlEvents:UIControlEventTouchUpInside];
+        [button addTarget:PTManager.shared action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
         objc_setAssociatedObject(header,&PTProfileQuickControlsKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [header addSubview:button];
     }
