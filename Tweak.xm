@@ -1028,7 +1028,7 @@ static void PTApplyFYPLayout(UIViewController *controller) {
     CGAffineTransform actionBase=[objc_getAssociatedObject(actions,&PTFYPBaseTransformKey) CGAffineTransformValue];
     CGAffineTransform captionBase=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey) CGAffineTransformValue];
     CGFloat leftX=MAX(8,CGRectGetMinX(rootBounds)+12);
-    CGFloat rightX=MAX(leftX+CGRectGetWidth(actions)+12,CGRectGetMaxX(rootBounds)-CGRectGetWidth(captionFrame)-12);
+    CGFloat rightX=MAX(leftX+CGRectGetWidth(actionFrame)+12,CGRectGetMaxX(rootBounds)-CGRectGetWidth(captionFrame)-12);
     CGFloat actionY=MIN(MAX(CGRectGetMinY(actionFrame),CGRectGetMinY(rootBounds)+150),CGRectGetMaxY(rootBounds)-CGRectGetHeight(actionFrame)-12);
     CGFloat captionY=MIN(MAX(CGRectGetMinY(captionFrame),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12);
     PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
