@@ -68,6 +68,7 @@ static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
+static void PTInstallFYPMapsTab(void);
 
 static void PTShowWelcomeBanner(void) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:PTWelcomeShownKey]) return;
@@ -195,6 +196,171 @@ static Method PTDirectMethod(Class cls, SEL selector) {
 #import "PTLiquidGlassTabBar.h"
 #import "PTLayoutDiagnostics.h"
 
+static NSArray<NSDictionary *> *PTMapPlaces(void) {
+    return @[
+        @{@"name":@"New York City", @"detail":@"New York, NY", @"category":@"City", @"lat":@40.7128, @"lon":@-74.0060},
+        @{@"name":@"Los Angeles", @"detail":@"Los Angeles, CA", @"category":@"City", @"lat":@34.0522, @"lon":@-118.2437},
+        @{@"name":@"Chicago", @"detail":@"Chicago, IL", @"category":@"City", @"lat":@41.8781, @"lon":@-87.6298},
+        @{@"name":@"Miami", @"detail":@"Miami, FL", @"category":@"City", @"lat":@25.7617, @"lon":@-80.1918},
+        @{@"name":@"Seattle", @"detail":@"Seattle, WA", @"category":@"City", @"lat":@47.6062, @"lon":@-122.3321},
+        @{@"name":@"Central Park", @"detail":@"New York, NY", @"category":@"Park", @"lat":@40.7829, @"lon":@-73.9654},
+        @{@"name":@"Golden Gate Bridge", @"detail":@"San Francisco, CA", @"category":@"Landmark", @"lat":@37.8199, @"lon":@-122.4783},
+        @{@"name":@"The Bean", @"detail":@"Chicago, IL", @"category":@"Landmark", @"lat":@41.8826, @"lon":@-87.6233},
+        @{@"name":@"South Beach", @"detail":@"Miami Beach, FL", @"category":@"Beach", @"lat":@25.7826, @"lon":@-80.1300}
+    ];
+}
+
+static CGFloat PTMapLatitudeToY(double latitude, CGRect bounds) {
+    return CGRectGetMidY(bounds) - (CGFloat)((latitude-38.0) * 4.5);
+}
+static CGFloat PTMapLongitudeToX(double longitude, CGRect bounds) {
+    return CGRectGetMidX(bounds) + (CGFloat)((longitude+96.0) * 2.3);
+}
+
+@interface PTMapsCanvasView : UIView
+@property(nonatomic,strong) NSArray<NSDictionary *> *places;
+@property(nonatomic,copy) void (^placeTapped)(NSDictionary *place);
+@end
+
+@implementation PTMapsCanvasView
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self=[super initWithFrame:frame])) {
+        self.backgroundColor=[UIColor colorWithRed:.015 green:.02 blue:.028 alpha:1];
+        self.opaque=YES;
+        self.layer.cornerRadius=18;
+        self.clipsToBounds=YES;
+    }
+    return self;
+}
+- (void)setPlaces:(NSArray<NSDictionary *> *)places {
+    _places=[places copy];
+    for (UIView *subview in [self.subviews copy]) [subview removeFromSuperview];
+    for (NSDictionary *place in _places) {
+        UIButton *marker=[UIButton buttonWithType:UIButtonTypeSystem];
+        marker.accessibilityLabel=place[@"name"];
+        marker.accessibilityIdentifier=@"TikTokTweakMapMarker";
+        marker.tag=[_places indexOfObjectIdenticalTo:place]+1;
+        marker.backgroundColor=[UIColor colorWithRed:1 green:.28 blue:.12 alpha:.95];
+        marker.layer.cornerRadius=7;
+        marker.layer.borderWidth=2;
+        marker.layer.borderColor=[UIColor colorWithWhite:1 alpha:.85].CGColor;
+        [marker addTarget:self action:@selector(markerTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:marker];
+    }
+    [self setNeedsLayout];
+    [self setNeedsDisplay];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect mapBounds=CGRectInset(self.bounds,18,20);
+    for (UIView *subview in self.subviews) {
+        NSDictionary *place=(subview.tag>0 && subview.tag<=self.places.count) ? self.places[subview.tag-1] : nil;
+        if (!place) continue;
+        CGFloat x=PTMapLongitudeToX([place[@"lon"] doubleValue],mapBounds);
+        CGFloat y=PTMapLatitudeToY([place[@"lat"] doubleValue],mapBounds);
+        subview.frame=CGRectMake(x-7,y-7,14,14);
+    }
+}
+- (void)drawRect:(CGRect)rect {
+    [super drawRect:rect];
+    CGContextRef context=UIGraphicsGetCurrentContext();
+    CGContextSetStrokeColorWithColor(context,[UIColor colorWithWhite:.18 alpha:.85].CGColor);
+    CGContextSetLineWidth(context,1);
+    CGFloat grid=CGRectGetWidth(rect)/7.0;
+    for (CGFloat x=grid;x<CGRectGetWidth(rect);x+=grid) { CGContextMoveToPoint(context,x,0); CGContextAddLineToPoint(context,x,CGRectGetHeight(rect)); }
+    for (CGFloat y=grid;y<CGRectGetHeight(rect);y+=grid) { CGContextMoveToPoint(context,0,y); CGContextAddLineToPoint(context,CGRectGetWidth(rect),y); }
+    CGContextStrokePath(context);
+    UIBezierPath *outline=[UIBezierPath bezierPath];
+    [outline moveToPoint:CGPointMake(40,CGRectGetHeight(rect)*.35)];
+    [outline addCurveToPoint:CGPointMake(CGRectGetWidth(rect)*.42,CGRectGetHeight(rect)*.72) controlPoint1:CGPointMake(100,CGRectGetHeight(rect)*.05) controlPoint2:CGPointMake(210,CGRectGetHeight(rect)*.82)];
+    [outline addCurveToPoint:CGPointMake(CGRectGetWidth(rect)-34,CGRectGetHeight(rect)*.28) controlPoint1:CGPointMake(CGRectGetWidth(rect)*.64,CGRectGetHeight(rect)*.72) controlPoint2:CGPointMake(CGRectGetWidth(rect)-90,CGRectGetHeight(rect)*.05)];
+    [outline addCurveToPoint:CGPointMake(40,CGRectGetHeight(rect)*.35) controlPoint1:CGPointMake(CGRectGetWidth(rect)-10,CGRectGetHeight(rect)*.62) controlPoint2:CGPointMake(90,CGRectGetHeight(rect)*.78)];
+    [[UIColor colorWithRed:.10 green:.48 blue:.50 alpha:.9] setStroke];
+    outline.lineWidth=1.5;
+    [outline stroke];
+    [[UIColor colorWithWhite:.65 alpha:.34] setStroke];
+    UIBezierPath *road=[UIBezierPath bezierPath];
+    [road moveToPoint:CGPointMake(25,CGRectGetHeight(rect)*.62)];
+    [road addCurveToPoint:CGPointMake(CGRectGetWidth(rect)-20,CGRectGetHeight(rect)*.48) controlPoint1:CGPointMake(CGRectGetWidth(rect)*.35,CGRectGetHeight(rect)*.9) controlPoint2:CGPointMake(CGRectGetWidth(rect)*.62,CGRectGetHeight(rect)*.12)];
+    road.lineWidth=1;
+    [road stroke];
+}
+- (void)markerTapped:(UIButton *)sender {
+    if (sender.tag>0 && sender.tag<=self.places.count && self.placeTapped) self.placeTapped(self.places[sender.tag-1]);
+}
+@end
+
+@interface PTMapsViewController : UIViewController <UISearchBarDelegate>
+@property(nonatomic,strong) UISearchBar *searchBar;
+@property(nonatomic,strong) PTMapsCanvasView *mapView;
+@property(nonatomic,strong) UISegmentedControl *categoryControl;
+@property(nonatomic,strong) UIView *detailCard;
+@property(nonatomic,strong) UILabel *detailLabel;
+@property(nonatomic,strong) NSArray<NSDictionary *> *visiblePlaces;
+@property(nonatomic,strong) NSDictionary *selectedPlace;
+@end
+
+@implementation PTMapsViewController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor=[UIColor colorWithRed:.008 green:.01 blue:.015 alpha:1];
+    self.view.accessibilityIdentifier=@"TikTokTweakBlackMapsScreen";
+    self.title=@"Maps";
+    self.visiblePlaces=PTMapPlaces();
+    UILabel *title=[[UILabel alloc] initWithFrame:CGRectZero];
+    title.text=@"FireTok Maps"; title.textColor=UIColor.whiteColor; title.font=[UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+    title.translatesAutoresizingMaskIntoConstraints=NO; [self.view addSubview:title];
+    UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem]; [close setTitle:@"Done" forState:UIControlStateNormal]; close.tintColor=[UIColor colorWithRed:1 green:.35 blue:.16 alpha:1]; close.translatesAutoresizingMaskIntoConstraints=NO; [close addTarget:self action:@selector(closeMaps) forControlEvents:UIControlEventTouchUpInside]; [self.view addSubview:close];
+    self.searchBar=[[UISearchBar alloc] initWithFrame:CGRectZero]; self.searchBar.placeholder=@"Search cities and destinations"; self.searchBar.delegate=self; self.searchBar.searchBarStyle=UISearchBarStyleMinimal; self.searchBar.translatesAutoresizingMaskIntoConstraints=NO; [self.view addSubview:self.searchBar];
+    self.categoryControl=[[UISegmentedControl alloc] initWithItems:@[@"All",@"Cities",@"Places"]]; self.categoryControl.selectedSegmentIndex=0; self.categoryControl.translatesAutoresizingMaskIntoConstraints=NO; [self.categoryControl addTarget:self action:@selector(categoryChanged:) forControlEvents:UIControlEventValueChanged]; [self.view addSubview:self.categoryControl];
+    self.mapView=[[PTMapsCanvasView alloc] initWithFrame:CGRectZero]; self.mapView.places=self.visiblePlaces; __weak typeof(self) weakSelf=self; self.mapView.placeTapped=^(NSDictionary *place){ [weakSelf selectPlace:place]; }; self.mapView.translatesAutoresizingMaskIntoConstraints=NO; [self.view addSubview:self.mapView];
+    self.detailCard=[UIView new]; self.detailCard.backgroundColor=[UIColor colorWithWhite:.10 alpha:.96]; self.detailCard.layer.cornerRadius=18; self.detailCard.translatesAutoresizingMaskIntoConstraints=NO; [self.view addSubview:self.detailCard];
+    self.detailLabel=[[UILabel alloc] initWithFrame:CGRectZero]; self.detailLabel.text=@"Tap a marker to see destination details"; self.detailLabel.textColor=[UIColor colorWithWhite:.78 alpha:1]; self.detailLabel.numberOfLines=0; self.detailLabel.translatesAutoresizingMaskIntoConstraints=NO; [self.detailCard addSubview:self.detailLabel];
+    UIButton *route=[UIButton buttonWithType:UIButtonTypeSystem]; route.accessibilityIdentifier=@"TikTokTweakMapNavigateButton"; [route setTitle:@"Navigate" forState:UIControlStateNormal]; route.tintColor=[UIColor colorWithRed:1 green:.35 blue:.16 alpha:1]; route.translatesAutoresizingMaskIntoConstraints=NO; [route addTarget:self action:@selector(navigateToSelectedPlace) forControlEvents:UIControlEventTouchUpInside]; [self.detailCard addSubview:route];
+    [NSLayoutConstraint activateConstraints:@[
+        [title.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:18], [title.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
+        [close.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-18], [close.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
+        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:10], [self.searchBar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-10], [self.searchBar.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8],
+        [self.categoryControl.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:18], [self.categoryControl.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-18], [self.categoryControl.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.mapView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:14], [self.mapView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-14], [self.mapView.topAnchor constraintEqualToAnchor:self.categoryControl.bottomAnchor constant:10], [self.mapView.heightAnchor constraintEqualToConstant:340],
+        [self.detailCard.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:14], [self.detailCard.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-14], [self.detailCard.topAnchor constraintEqualToAnchor:self.mapView.bottomAnchor constant:10], [self.detailCard.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-14],
+        [self.detailLabel.leadingAnchor constraintEqualToAnchor:self.detailCard.leadingAnchor constant:16], [self.detailLabel.topAnchor constraintEqualToAnchor:self.detailCard.topAnchor constant:14], [self.detailLabel.trailingAnchor constraintEqualToAnchor:self.detailCard.trailingAnchor constant:-110], [self.detailLabel.bottomAnchor constraintEqualToAnchor:self.detailCard.bottomAnchor constant:-14],
+        [route.trailingAnchor constraintEqualToAnchor:self.detailCard.trailingAnchor constant:-14], [route.centerYAnchor constraintEqualToAnchor:self.detailCard.centerYAnchor]
+    ]];
+}
+- (void)closeMaps { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)selectPlace:(NSDictionary *)place { self.selectedPlace=place; self.detailLabel.text=[NSString stringWithFormat:@"%@\n%@  •  Local route preview in miles",place[@"name"],place[@"detail"]]; }
+- (void)categoryChanged:(UISegmentedControl *)sender { [self applyFilter]; }
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText { [self applyFilter]; }
+- (void)applyFilter {
+    NSString *query=self.searchBar.text.lowercaseString ?: @"";
+    NSInteger category=self.categoryControl.selectedSegmentIndex;
+    NSMutableArray *filtered=[NSMutableArray array];
+    for (NSDictionary *place in PTMapPlaces()) {
+        NSString *type=place[@"category"];
+        BOOL matchesCategory=category==0 || (category==1 && [type isEqualToString:@"City"]) || (category==2 && ![type isEqualToString:@"City"]);
+        NSString *haystack=[NSString stringWithFormat:@"%@ %@ %@",place[@"name"],place[@"detail"],type].lowercaseString;
+        if (matchesCategory && (!query.length || [haystack containsString:query])) [filtered addObject:place];
+    }
+    self.visiblePlaces=filtered; self.mapView.places=filtered;
+}
+- (void)navigateToSelectedPlace {
+    if (!self.selectedPlace) return;
+    double latitude=[self.selectedPlace[@"lat"] doubleValue], longitude=[self.selectedPlace[@"lon"] doubleValue];
+    NSString *query=[NSString stringWithFormat:@"%.6f,%.6f",latitude,longitude];
+    NSURL *apple=[NSURL URLWithString:[NSString stringWithFormat:@"http://maps.apple.com/?daddr=%@",[query stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet]]];
+    if (apple && [UIApplication.sharedApplication canOpenURL:apple]) [UIApplication.sharedApplication openURL:apple options:@{} completionHandler:nil];
+}
+@end
+
+static void PTPresentMapsScreen(void) {
+    UIViewController *presenter=PTTop();
+    if (!presenter || !presenter.view.window || presenter.presentedViewController) return;
+    UINavigationController *navigation=[[UINavigationController alloc] initWithRootViewController:[PTMapsViewController new]];
+    navigation.modalPresentationStyle=UIModalPresentationPageSheet;
+    [presenter presentViewController:navigation animated:YES completion:nil];
+}
+
 static void PTInstallProfileBackgroundGateHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("ABTestCodeGen");
@@ -223,6 +389,7 @@ static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
 static char PTWallpaperPickerProfileKey;
 static char PTProfileMenuLongPressKey;
+static char PTFYPMapsTabKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
@@ -632,6 +799,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)probeSettingsMenus;
 - (void)refreshForSettingsController:(UIViewController *)controller;
 - (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
+- (void)mapsTabTapped:(UIButton *)sender;
 - (BOOL)installAnchoredFallbackForPage:(UIView *)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
@@ -984,6 +1152,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 - (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state==UIGestureRecognizerStateBegan) [self openSettings];
 }
+- (void)mapsTabTapped:(__unused UIButton *)sender { PTPresentMapsScreen(); }
 - (void)startSettingsProbe {
     if (self.settingsProbeTimer) return;
     self.settingsProbeTimer=[NSTimer scheduledTimerWithTimeInterval:.5 target:self selector:@selector(probeSettingsMenus) userInfo:nil repeats:YES];
@@ -1091,6 +1260,58 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     return NO;
 }
 @end
+
+static NSUInteger PTCountFYPTopTabLabels(UIView *view) {
+    if (!view || view.hidden || view.alpha<.05) return 0;
+    NSUInteger count=0;
+    if ([view isKindOfClass:UILabel.class]) {
+        NSString *text=((UILabel *)view).text.lowercaseString ?: @"";
+        if ([text containsString:@"for you"] || [text containsString:@"following"] || [text containsString:@"community"]) count++;
+    }
+    for (UIView *subview in view.subviews) count+=PTCountFYPTopTabLabels(subview);
+    return count;
+}
+
+static UIView *PTFindFYPTopTabHost(UIView *view) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    if (PTCountFYPTopTabLabels(view)>=2 && CGRectGetWidth(view.bounds)>=180 && CGRectGetHeight(view.bounds)<=180) return view;
+    for (UIView *subview in view.subviews) {
+        UIView *found=PTFindFYPTopTabHost(subview);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static void PTInstallFYPMapsTab(void) {
+    if (!PTIsTargetTikTokBuild()) return;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.hidden || window.alpha<.05 || !window.rootViewController) continue;
+            if (!PTFindViewOfRuntimeClass(window, @"TTKFeedInteractionRootView")) continue;
+            UIView *host=PTFindFYPTopTabHost(window.rootViewController.view);
+            if (!host || objc_getAssociatedObject(host,&PTFYPMapsTabKey)) continue;
+            CGFloat rightEdge=0, top=CGFLOAT_MAX, bottom=0;
+            for (UIView *subview in host.subviews) {
+                if (![subview isKindOfClass:UILabel.class]) continue;
+                NSString *text=((UILabel *)subview).text.lowercaseString ?: @"";
+                if (![text containsString:@"for you"] && ![text containsString:@"following"] && ![text containsString:@"community"]) continue;
+                CGRect frame=[subview convertRect:subview.bounds toView:host];
+                rightEdge=MAX(rightEdge,CGRectGetMaxX(frame)); top=MIN(top,CGRectGetMinY(frame)); bottom=MAX(bottom,CGRectGetMaxY(frame));
+            }
+            CGFloat available=CGRectGetWidth(host.bounds)-rightEdge;
+            if (available<76 || top==CGFLOAT_MAX) continue;
+            UIButton *maps=[UIButton buttonWithType:UIButtonTypeSystem];
+            maps.accessibilityIdentifier=@"TikTokTweakMapsTopTab"; maps.accessibilityLabel=@"Maps"; maps.accessibilityTraits=UIAccessibilityTraitButton;
+            [maps setTitle:@"Maps" forState:UIControlStateNormal]; maps.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; maps.tintColor=[UIColor colorWithRed:1 green:.35 blue:.16 alpha:1]; maps.backgroundColor=[UIColor colorWithWhite:.12 alpha:.92]; maps.layer.cornerRadius=14;
+            maps.frame=CGRectMake(rightEdge+6,MAX(0,top-8),MIN(68,available-8),MIN(36,MAX(30,bottom-top+16)));
+            [maps addTarget:PTManager.shared action:@selector(mapsTabTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [host addSubview:maps];
+            objc_setAssociatedObject(host,&PTFYPMapsTabKey,maps,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            return;
+        }
+    }
+}
 
 static IMP PTOriginalSettingsViewDidAppear=NULL;
 static void PTSettingsViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
@@ -1534,6 +1755,7 @@ static void PTRefresh(void) {
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
         PTInstallProfileMenuLongPress();
+        PTInstallFYPMapsTab();
         [PTManager.shared startSettingsProbe];
         [PTManager.shared refresh];
         PTRefreshInboxWallpaperViews();
@@ -1548,6 +1770,7 @@ static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     PTInstallProfileWallpaperHooks();
     PTInstallSettingsEntryHooks();
     PTInstallProfileMenuLongPress();
+    PTInstallFYPMapsTab();
     PTRefresh();
 }
 static void PTInstallViewDidAppearHook(void) {
@@ -1571,11 +1794,12 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallProfileWallpaperHooks();
             PTInstallSettingsEntryHooks();
             PTInstallProfileMenuLongPress();
+            PTInstallFYPMapsTab();
             PTRefresh();
         }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTInstallFYPMapsTab(); PTRefresh(); });
     }
 }
