@@ -134,6 +134,7 @@ static char PTProfileWallpaperButtonKey;
 static char PTWallpaperPickerProfileKey;
 static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
     if (!view) return;
+    if ([view isKindOfClass:UITabBar.class]) return;
     BOOL preserve=[view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class] ||
         [view isKindOfClass:UIImageView.class];
     BOOL surface=[view isKindOfClass:UIScrollView.class] || [view isKindOfClass:UITableViewCell.class] ||
@@ -806,6 +807,12 @@ static UIView *PTInboxWallpaperHostView(UIViewController *controller) {
     UIWindow *window=base.window ?: PTWindow();
     if (!window) return base;
     CGSize screenSize=window.bounds.size;
+    CGFloat contentBottom=screenSize.height;
+    UITabBar *tabBar=controller.tabBarController.tabBar;
+    if (tabBar.window) {
+        CGRect tabBarFrame=[tabBar convertRect:tabBar.bounds toView:window];
+        contentBottom=CGRectGetMinY(tabBarFrame);
+    }
     UIView *bestCandidate=nil;
     CGFloat bestHeight=0;
     for (UIView *candidate=base.superview; candidate && candidate!=window; candidate=candidate.superview) {
@@ -813,7 +820,7 @@ static UIView *PTInboxWallpaperHostView(UIViewController *controller) {
         BOOL scrolling=[candidate isKindOfClass:UIScrollView.class] || [candidate isKindOfClass:UITableViewCell.class] ||
             [candidate isKindOfClass:UICollectionViewCell.class];
         if (!scrolling && CGRectGetWidth(frame)>=screenSize.width*.92 &&
-            CGRectGetHeight(frame)<=screenSize.height*1.20 && CGRectGetMinY(frame)<=screenSize.height*.18 &&
+            CGRectGetMinY(frame)<=screenSize.height*.18 && CGRectGetMaxY(frame)>=contentBottom-4 &&
             CGRectGetHeight(frame)>bestHeight) {
             bestCandidate=candidate;
             bestHeight=CGRectGetHeight(frame);
