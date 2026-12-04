@@ -1029,6 +1029,11 @@ static BOOL PTHasExactAncestorClass(UIView *view, NSString *className) {
         if (target && [candidate isKindOfClass:target]) return YES;
     return NO;
 }
+static BOOL PTIsFYPInteractionStack(UIView *view) {
+    NSString *className=NSStringFromClass(view.class);
+    return [className isEqualToString:@"TTKFeedInteractionStackView"] ||
+        [className isEqualToString:@"TTKFeedRightInteractionStackView"];
+}
 static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTransform baseTransform, CGPoint targetOrigin) {
     if (!group) return;
     CGFloat dx=targetOrigin.x-CGRectGetMinX(baseFrame);
@@ -1045,7 +1050,9 @@ static void PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     while (pending.count) {
         UIView *candidate=pending.lastObject;
         [pending removeLastObject];
-        if ([NSStringFromClass(candidate.class) isEqualToString:@"TTKFeedInteractionStackView"]) {
+        // TikTok 47.6.0 uses the generic stack for creator/caption and a distinct
+        // TTKFeedRightInteractionStackView for the live action controls.
+        if (PTIsFYPInteractionStack(candidate)) {
             if (PTViewHasExactClass(candidate,@"TTKRightInteractionAreaBackgroundView")) actions=candidate;
             if (PTViewHasExactClass(candidate,@"AWEPlayInteractionAuthorView") && PTViewHasExactClass(candidate,@"AWEPlayInteractionDescriptionLabel")) creatorAndCaption=candidate;
         }
