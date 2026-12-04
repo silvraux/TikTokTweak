@@ -1296,12 +1296,16 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     CGFloat leftX=MAX(8,CGRectGetMinX(rootBounds)+12);
     CGFloat actionY=MIN(MAX(CGRectGetMinY(actionFrame),CGRectGetMinY(rootBounds)+150),CGRectGetMaxY(rootBounds)-CGRectGetHeight(actionFrame)-12);
     CGRect searchFrame=PTPositionFYPSearchView(interactionRoot);
+    UIView *searchLabel=PTFindFYPSearchLabel(interactionRoot);
+    UIView *search=searchLabel ? PTFindFYPSearchContainer(searchLabel,interactionRoot) : nil;
     CGFloat searchTop=CGRectIsNull(searchFrame) ? CGRectGetMaxY(rootBounds)-72 : CGRectGetMinY(searchFrame);
     CGFloat captionX=leftX+CGRectGetWidth(actionFrame)+16;
     CGFloat captionY=MIN(CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12,searchTop-CGRectGetHeight(captionFrame)-16);
     captionY=MAX(CGRectGetMinY(rootBounds)+150,captionY);
     PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
     PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(captionX,captionY));
+    creatorAndCaption.hidden=YES;
+    search.hidden=YES;
     objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return YES;
 }
