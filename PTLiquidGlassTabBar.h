@@ -72,7 +72,6 @@
 @end
 
 static char PTTabBarGlassStateKey;
-static BOOL PTGlassColorIsClear(UIColor *color) { return !color || CGColorGetAlpha(color.CGColor)<.001; }
 
 static UIView *PTFindExactView(UIView *view, NSString *className) {
     if (!view) return nil;
