@@ -204,6 +204,15 @@ static void PTApplyProfileWallpaper(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"] || !controller.isViewLoaded) return;
     UIView *host=PTProfileWallpaperHostView(controller);
     if (!host) return;
+    if (!controller.view.window) {
+        UIImageView *inactiveWallpaper=objc_getAssociatedObject(controller,&PTProfileWallpaperViewKey);
+        inactiveWallpaper.hidden=YES;
+        UIButton *inactiveButton=objc_getAssociatedObject(controller,&PTProfileWallpaperButtonKey);
+        inactiveButton.hidden=YES;
+        UIView *inactiveHost=objc_getAssociatedObject(controller,&PTProfileWallpaperHostKey);
+        if (inactiveHost) PTSetScrollSurfaces(inactiveHost,NO);
+        return;
+    }
     UIView *oldHost=objc_getAssociatedObject(controller,&PTProfileWallpaperHostKey);
     if (oldHost && oldHost!=host) PTSetScrollSurfaces(oldHost,NO);
     objc_setAssociatedObject(controller,&PTProfileWallpaperHostKey,host,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -211,6 +220,8 @@ static void PTApplyProfileWallpaper(UIViewController *controller) {
     UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTProfileWallpaperViewKey);
     if (!PTProfileWallpaperEnabled()) {
         wallpaper.hidden=YES;
+        UIButton *button=objc_getAssociatedObject(controller,&PTProfileWallpaperButtonKey);
+        button.hidden=YES;
         PTSetScrollSurfaces(host,NO);
         PTInstallProfileWallpaperButton(controller);
         return;
@@ -295,12 +306,26 @@ static void PTInstallProfileWallpaperHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("TTKProfileHomeViewController");
     if (!cls) return;
-    Method appearMethod=PTDirectMethod(cls,@selector(viewDidAppear:));
-    Method layoutMethod=PTDirectMethod(cls,@selector(viewDidLayoutSubviews));
+    SEL appearSelector=@selector(viewDidAppear:);
+    SEL layoutSelector=@selector(viewDidLayoutSubviews);
+    Method appearMethod=PTDirectMethod(cls,appearSelector);
     if (appearMethod && PTMethodHasVoidBoolArgumentSignature(appearMethod) && !PTOriginalProfileWallpaperViewDidAppear)
         PTOriginalProfileWallpaperViewDidAppear=method_setImplementation(appearMethod,(IMP)PTProfileWallpaperViewDidAppearHook);
+    else if (!appearMethod && !PTOriginalProfileWallpaperViewDidAppear) {
+        Method inheritedAppearMethod=class_getInstanceMethod(cls,appearSelector);
+        if (inheritedAppearMethod && PTMethodHasVoidBoolArgumentSignature(inheritedAppearMethod) &&
+            class_addMethod(cls,appearSelector,(IMP)PTProfileWallpaperViewDidAppearHook,method_getTypeEncoding(inheritedAppearMethod)))
+            PTOriginalProfileWallpaperViewDidAppear=method_getImplementation(inheritedAppearMethod);
+    }
+    Method layoutMethod=PTDirectMethod(cls,layoutSelector);
     if (layoutMethod && PTMethodHasSimpleSignature(layoutMethod,'v') && !PTOriginalProfileWallpaperViewDidLayoutSubviews)
         PTOriginalProfileWallpaperViewDidLayoutSubviews=method_setImplementation(layoutMethod,(IMP)PTProfileWallpaperViewDidLayoutSubviewsHook);
+    else if (!layoutMethod && !PTOriginalProfileWallpaperViewDidLayoutSubviews) {
+        Method inheritedLayoutMethod=class_getInstanceMethod(cls,layoutSelector);
+        if (inheritedLayoutMethod && PTMethodHasSimpleSignature(inheritedLayoutMethod,'v') &&
+            class_addMethod(cls,layoutSelector,(IMP)PTProfileWallpaperViewDidLayoutSubviewsHook,method_getTypeEncoding(inheritedLayoutMethod)))
+            PTOriginalProfileWallpaperViewDidLayoutSubviews=method_getImplementation(inheritedLayoutMethod);
+    }
 }
 static void PTVisitControllers(UIViewController *controller) {
     if (!controller) return;
@@ -566,6 +591,7 @@ static void PTInstallProfileWallpaperButton(UIViewController *controller) {
         [button addTarget:PTManager.shared action:@selector(showProfileWallpaperActions:) forControlEvents:UIControlEventTouchUpInside];
         objc_setAssociatedObject(controller,&PTProfileWallpaperButtonKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    button.hidden=NO;
     PTManager.shared.profilePresenter=controller;
     if (button.superview!=root) [root addSubview:button];
     CGFloat size=36;
@@ -752,20 +778,27 @@ static UIView *PTInboxWallpaperHostView(UIViewController *controller) {
     UIWindow *window=base.window ?: PTWindow();
     if (!window) return base;
     CGSize screenSize=window.bounds.size;
-    CGFloat minHeight=screenSize.height*.62;
+    UIView *bestCandidate=nil;
+    CGFloat bestHeight=0;
     for (UIView *candidate=base.superview; candidate && candidate!=window; candidate=candidate.superview) {
         CGRect frame=[candidate convertRect:candidate.bounds toView:window];
-        if (CGRectGetWidth(frame)>=screenSize.width*.92 && CGRectGetHeight(frame)>=minHeight &&
-            CGRectGetHeight(frame)<=screenSize.height*1.20 && CGRectGetMinY(frame)<=screenSize.height*.18) return candidate;
+        BOOL scrolling=[candidate isKindOfClass:UIScrollView.class] || [candidate isKindOfClass:UITableViewCell.class] ||
+            [candidate isKindOfClass:UICollectionViewCell.class];
+        if (!scrolling && CGRectGetWidth(frame)>=screenSize.width*.92 &&
+            CGRectGetHeight(frame)<=screenSize.height*1.20 && CGRectGetMinY(frame)<=screenSize.height*.18 &&
+            CGRectGetHeight(frame)>bestHeight) {
+            bestCandidate=candidate;
+            bestHeight=CGRectGetHeight(frame);
+        }
     }
-    return base;
+    return bestCandidate ?: base;
 }
 static UIView *PTProfileWallpaperHostView(UIViewController *controller) {
     SEL selector=sel_registerName("headerTopContainerView");
     Class bannerClass=objc_getClass("TTKProfileHeaderTopContainerView");
     if ([controller respondsToSelector:selector]) {
         UIView *header=((UIView *(*)(id,SEL))objc_msgSend)(controller,selector);
-        if (header && [header isKindOfClass:UIView.class] && (!bannerClass || [header isKindOfClass:bannerClass])) return header;
+        if (header && [header isKindOfClass:UIView.class]) return header;
     }
     if (bannerClass && controller.isViewLoaded) {
         NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:controller.view];
