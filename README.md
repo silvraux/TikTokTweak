@@ -6,7 +6,7 @@ This arm64 Theos tweak targets TikTok iOS 47.6.0, build 476038. It keeps `%ctor`
 
 Inbox wallpaper is managed from the TikTokTweak settings menu; no floating shortcut icon is added to the Inbox screen. The wallpaper layer is attached to the nearest full-width, viewport-height ancestor of `TTKInboxWidgetViewController`, rather than the short list widget itself. This is intended to include the top Inbox header and suggestions area and reduce the severe crop caused by fitting the image into only the lower list. Inbox surfaces are made transparent, with transparency re-applied after Inbox layouts so reused or newly created rows do not turn opaque over the wallpaper. The default opacity is 48%, adjustable from 12% to 80% in TikTokTweak settings. Removing the image restores the saved surface colors.
 
-The Settings and privacy screen has a native-looking FireTok settings row with reserved list space, a flame icon, and independent Inbox controls. Select one still image from Photos. The tweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos-library access.
+The Settings and privacy screen has a native-looking FireTok settings row placed in the verified visual gap immediately below the Activity section and above the Account section, with a flame icon and independent Inbox controls. Select one still image from Photos. The tweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos-library access.
 
 ## Profile banner wallpaper
 
@@ -16,7 +16,7 @@ Both wallpaper features are device-local display customizations. Images are not 
 
 ## FireTok menu and welcome banner
 
-The injected settings row is named **FireTok** and opens **FireTok settings**. Its subtitle is **FYP layout, wallpapers, and effects**. The tweak reserves a row-sized space in TikTok Settings and privacy instead of covering a native setting. On first activation, a local in-app banner says **Welcome to firetok** and then dismisses automatically; it is not a system notification and is not uploaded or synced.
+The injected settings row is named **FireTok** and opens **FireTok settings**. Its subtitle is **FYP layout, wallpapers, and effects**. The row is anchored to TikTok's visible **Account** section marker so it sits between **Activity** and **Account**, rather than being appended under Visibility. The FireTok screen uses a restrained ember header, warm accent color, dark grouped cards, and native-style controls. On first activation, a local in-app banner says **Welcome to firetok** and then dismisses automatically; it is not a system notification and is not uploaded or synced.
 
 ## Profile-background option
 

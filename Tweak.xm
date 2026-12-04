@@ -15,7 +15,6 @@ static NSString * const PTFYPLayoutEnabledKey = @"pt_fyp_layout_enabled";
 static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
 static NSString * const PTWelcomeShownKey = @"pt_firetok_welcome_shown";
-static char PTSettingsListOriginalFrameKey;
 static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
 static void PTSetGateEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTGatePreferenceKey]; }
 static BOOL PTFYPLayoutEnabled(void) {
@@ -626,10 +625,57 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)openSettings;
 - (void)refresh;
 - (void)refreshForSettingsController:(UIViewController *)controller;
-- (void)restoreSettingsListFrameInPage:(UIView *)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
+
+static UIColor *PTFireAccentColor(void) {
+    return [UIColor colorWithRed:.98 green:.30 blue:.08 alpha:1];
+}
+static UIColor *PTFireDeepColor(void) {
+    return [UIColor colorWithRed:.20 green:.035 blue:.018 alpha:1];
+}
+static UIView *PTFireTokHeaderView(CGFloat width) {
+    UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,width,132)];
+    header.backgroundColor=PTFireDeepColor();
+    header.layer.cornerRadius=18;
+    header.layer.masksToBounds=YES;
+    CAGradientLayer *gradient=[CAGradientLayer layer];
+    gradient.frame=header.bounds;
+    gradient.colors=@[(id)[UIColor colorWithRed:.35 green:.055 blue:.018 alpha:.92].CGColor,
+        (id)[UIColor colorWithRed:.12 green:.018 blue:.012 alpha:.98].CGColor];
+    gradient.startPoint=CGPointMake(0,0);
+    gradient.endPoint=CGPointMake(1,1);
+    [header.layer addSublayer:gradient];
+    UIImageView *flame=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"flame.fill"]];
+    flame.tintColor=PTFireAccentColor();
+    flame.contentMode=UIViewContentModeScaleAspectFit;
+    flame.frame=CGRectMake(18,31,54,54);
+    [header addSubview:flame];
+    UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(88,25,width-120,32)];
+    title.text=@"FireTok";
+    title.textColor=UIColor.whiteColor;
+    title.font=[UIFont systemFontOfSize:24 weight:UIFontWeightBold];
+    [header addSubview:title];
+    UILabel *subtitle=[[UILabel alloc] initWithFrame:CGRectMake(88,60,width-120,24)];
+    subtitle.text=@"Local TikTok customizations";
+    subtitle.textColor=[UIColor colorWithWhite:1 alpha:.72];
+    subtitle.font=[UIFont systemFontOfSize:14 weight:UIFontWeightRegular];
+    [header addSubview:subtitle];
+    UIView *edge=[[UIView alloc] initWithFrame:CGRectMake(0,130,width,2)];
+    edge.backgroundColor=[PTFireAccentColor() colorWithAlphaComponent:.78];
+    [header addSubview:edge];
+    return header;
+}
+static UIView *PTFindExactSettingsTextView(UIView *view, NSString *text) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) return view;
+    for (UIView *subview in view.subviews) {
+        UIView *found=PTFindExactSettingsTextView(subview,text);
+        if (found) return found;
+    }
+    return nil;
+}
 
 @implementation PTProfileBackgroundSettingsController
 - (void)viewDidLoad {
@@ -637,9 +683,12 @@ static void PTRefreshInboxWallpaperViews(void) {
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
     self.title=@"FireTok settings";
-    self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.tableView.backgroundColor=UIColor.blackColor;
+    self.tableView.separatorColor=[UIColor colorWithWhite:1 alpha:.07];
+    self.tableView.tintColor=PTFireAccentColor();
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=64;
+    self.tableView.tableHeaderView=PTFireTokHeaderView(CGRectGetWidth(self.tableView.bounds)-32);
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
 }
 - (void)close {
@@ -750,7 +799,22 @@ static void PTRefreshInboxWallpaperViews(void) {
         cell.detailTextLabel.numberOfLines=0;
         cell.selectionStyle=UITableViewCellSelectionStyleNone;
     }
+    cell.backgroundColor=[UIColor colorWithWhite:.105 alpha:1];
+    BOOL destructive=(indexPath.section==1 && indexPath.row==2) || (indexPath.section==2 && indexPath.row==2);
+    cell.textLabel.textColor=destructive ? UIColor.systemRedColor : UIColor.whiteColor;
+    cell.detailTextLabel.textColor=[UIColor colorWithWhite:1 alpha:.62];
+    cell.tintColor=PTFireAccentColor();
+    UIView *selected=[[UIView alloc] init];
+    selected.backgroundColor=[PTFireAccentColor() colorWithAlphaComponent:.16];
+    cell.selectedBackgroundView=selected;
     return cell;
+}
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    if (![view isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    UITableViewHeaderFooterView *header=(UITableViewHeaderFooterView *)view;
+    header.textLabel.textColor=[UIColor colorWithWhite:1 alpha:.58];
+    header.textLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    header.textLabel.text=[header.textLabel.text uppercaseString];
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
@@ -904,13 +968,6 @@ static void PTRefreshInboxWallpaperViews(void) {
 
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
-- (void)restoreSettingsListFrameInPage:(UIView *)page {
-    UIView *list=nil;
-    for (UIView *subview in page.subviews) if ([subview isKindOfClass:UITableView.class] || [subview isKindOfClass:UIScrollView.class]) { list=subview; break; }
-    NSValue *saved=objc_getAssociatedObject(page,&PTSettingsListOriginalFrameKey);
-    if (list && saved) list.frame=saved.CGRectValue;
-    objc_setAssociatedObject(page,&PTSettingsListOriginalFrameKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
 - (void)openSettings {
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
@@ -929,8 +986,6 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)refresh {
     UIViewController *top=PTTop();
     if (![self isSettingsController:top]) {
-        UIView *page=self.settingsEntry.superview;
-        if (page) [self restoreSettingsListFrameInPage:page];
         [self.settingsEntry removeFromSuperview];
         return;
     }
@@ -950,44 +1005,40 @@ static void PTRefreshInboxWallpaperViews(void) {
         row.imagePlacement=NSDirectionalRectEdgeLeading;
         row.imagePadding=12;
         row.contentInsets=NSDirectionalEdgeInsetsMake(7,16,7,44);
-        row.baseForegroundColor=UIColor.labelColor;
+        row.baseForegroundColor=UIColor.whiteColor;
         self.settingsEntry.configuration=row;
-        self.settingsEntry.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+        self.settingsEntry.backgroundColor=[UIColor colorWithRed:.12 green:.025 blue:.015 alpha:1];
         self.settingsEntry.layer.borderWidth=1/[UIScreen mainScreen].scale;
-        self.settingsEntry.layer.borderColor=UIColor.separatorColor.CGColor;
+        self.settingsEntry.layer.borderColor=[PTFireAccentColor() colorWithAlphaComponent:.34].CGColor;
         UIImageView *chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
         chevron.accessibilityIdentifier=@"FireTokSettingsDisclosure";
-        chevron.tintColor=UIColor.tertiaryLabelColor;
+        chevron.tintColor=[UIColor colorWithWhite:1 alpha:.62];
         chevron.contentMode=UIViewContentModeCenter;
         chevron.userInteractionEnabled=NO;
         [self.settingsEntry addSubview:chevron];
         [self.settingsEntry addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
     }
-    if (self.settingsEntry.superview!=page) { [self.settingsEntry removeFromSuperview]; [page addSubview:self.settingsEntry]; }
     UIView *list=nil;
     for (UIView *subview in page.subviews) if ([subview isKindOfClass:UITableView.class] || [subview isKindOfClass:UIScrollView.class]) { list=subview; break; }
-    CGFloat height=56, width=MAX(0,page.bounds.size.width-32);
-    CGFloat y=MAX(12,page.bounds.size.height-page.safeAreaInsets.bottom-height-12);
+    UIView *host=list ?: page;
+    if (self.settingsEntry.superview!=host) { [self.settingsEntry removeFromSuperview]; [host addSubview:self.settingsEntry]; }
+    CGFloat height=56, width=MAX(0,host.bounds.size.width-32);
+    CGFloat y=MAX(12,host.bounds.size.height-height-12);
     if (list) {
-        NSValue *saved=objc_getAssociatedObject(page,&PTSettingsListOriginalFrameKey);
-        if (!saved) {
-            saved=[NSValue valueWithCGRect:list.frame];
-            objc_setAssociatedObject(page,&PTSettingsListOriginalFrameKey,saved,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UIView *accountMarker=PTFindExactSettingsTextView(list, @"Account");
+        if (accountMarker) {
+            CGRect markerRect=[accountMarker convertRect:accountMarker.bounds toView:list];
+            y=MAX(8,CGRectGetMinY(markerRect)-height-10);
         }
-        CGRect original=saved.CGRectValue;
-        CGRect adjusted=original;
-        adjusted.size.height=MAX(0,CGRectGetHeight(original)-height-16);
-        list.frame=adjusted;
-        y=CGRectGetMaxY(adjusted)+8;
     }
     self.settingsEntry.frame=CGRectMake(16,y,width,height);
     self.settingsEntry.layer.cornerRadius=10;
     self.settingsEntry.clipsToBounds=YES;
-    self.settingsEntry.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleTopMargin;
+    self.settingsEntry.autoresizingMask=UIViewAutoresizingFlexibleWidth;
     for (UIView *subview in self.settingsEntry.subviews)
         if ([subview.accessibilityIdentifier isEqualToString:@"FireTokSettingsDisclosure"])
             subview.frame=CGRectMake(width-40,0,32,height);
-    [page bringSubviewToFront:self.settingsEntry];
+    [host bringSubviewToFront:self.settingsEntry];
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
     return controller && [NSStringFromClass(controller.class) isEqualToString:@"TTKSettingsViewController"];
