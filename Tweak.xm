@@ -1004,10 +1004,8 @@ static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTr
     CGFloat dy=targetOrigin.y-CGRectGetMinY(baseFrame);
     group.transform=CGAffineTransformTranslate(baseTransform,dx,dy);
 }
-static void PTApplyFYPLayout(UIViewController *controller) {
-    if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window) return;
-    // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
-    UIView *interactionRoot=PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView");
+static void PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
+    if (!PTIsTargetTikTokBuild() || !interactionRoot || !interactionRoot.window) return;
     UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
     // The capture showed this root directly inside AWEFeedViewCell; this prevents Inbox/Profile/Settings views from matching.
     if (!interactionRoot || !main || !PTHasExactAncestorClass(interactionRoot,@"AWEFeedViewCell")) return;
@@ -1044,6 +1042,11 @@ static void PTApplyFYPLayout(UIViewController *controller) {
     PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
     objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
+static void PTApplyFYPLayout(UIViewController *controller) {
+    if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window) return;
+    // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
+    PTApplyFYPLayoutToInteractionRoot(PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView"));
+}
 static void PTForceTikTokDarkMode(void) {
     if (!PTIsTargetTikTokBuild()) return;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -1056,9 +1059,10 @@ static void PTForceTikTokDarkMode(void) {
 static IMP PTOriginalFYPInteractionLayout=NULL;
 static void PTFYPInteractionLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionLayout)(self,_cmd);
-    UIResponder *responder=(UIResponder *)self;
-    while (responder && ![responder isKindOfClass:UIViewController.class]) responder=responder.nextResponder;
-    if ([responder isKindOfClass:UIViewController.class]) PTApplyFYPLayout((UIViewController *)responder);
+    UIView *root=(UIView *)self;
+    PTApplyFYPLayoutToInteractionRoot(root);
+    // TikTok performs additional nested stack/constraint layout after the root pass.
+    dispatch_async(dispatch_get_main_queue(),^{ PTApplyFYPLayoutToInteractionRoot(root); });
 }
 static void PTInstallFYPLayoutHook(void) {
     if (!PTIsTargetTikTokBuild() || PTOriginalFYPInteractionLayout) return;
