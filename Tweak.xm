@@ -1242,23 +1242,12 @@ static UIView *PTFindFYPSearchContainer(UIView *label, UIView *root) {
     }
     return best;
 }
-static CGRect PTPositionFYPSearchView(UIView *root) {
-    UIView *scope=root;
-    UIView *label=PTFindFYPSearchLabel(scope);
-    for (NSInteger level=0; !label && level<3 && scope.superview; level++) {
-        scope=scope.superview;
-        label=PTFindFYPSearchLabel(scope);
-    }
-    if (!label) return CGRectNull;
-    UIView *search=PTFindFYPSearchContainer(label,scope);
-    if (!search.superview) return CGRectNull;
-    CGRect current=[search convertRect:search.bounds toView:root];
-    CGFloat height=MIN(60,MAX(44,CGRectGetHeight(current)));
-    CGRect target=CGRectMake(16,CGRectGetMaxY(root.bounds)-height-12,MAX(0,CGRectGetWidth(root.bounds)-32),height);
-    search.frame=[root convertRect:target toView:search.superview];
-    search.layer.cornerRadius=height*.5;
-    search.clipsToBounds=YES;
-    return [search convertRect:search.bounds toView:root];
+static void PTHideFYPSubtitleViews(UIView *view) {
+    if (!view) return;
+    NSString *className=NSStringFromClass(view.class);
+    if ([className rangeOfString:@"Subtitle" options:NSCaseInsensitiveSearch].location!=NSNotFound &&
+        [className rangeOfString:@"Description" options:NSCaseInsensitiveSearch].location==NSNotFound) view.hidden=YES;
+    for (UIView *subview in view.subviews) PTHideFYPSubtitleViews(subview);
 }
 static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled() || !interactionRoot || !interactionRoot.window) return NO;
@@ -1280,6 +1269,8 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
         [pending addObjectsFromArray:candidate.subviews];
     }
     if (!actions || !creatorAndCaption || actions==creatorAndCaption) return NO;
+    UIView *searchLabel=PTFindFYPSearchLabel(interactionRoot);
+    UIView *search=searchLabel ? PTFindFYPSearchContainer(searchLabel,interactionRoot) : nil;
     if (!objc_getAssociatedObject(actions,&PTFYPBaseTransformKey)) {
         objc_setAssociatedObject(actions,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:actions.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(actions,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:actions.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1294,18 +1285,13 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     CGAffineTransform actionBase=[objc_getAssociatedObject(actions,&PTFYPBaseTransformKey) CGAffineTransformValue];
     CGAffineTransform captionBase=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey) CGAffineTransformValue];
     CGFloat leftX=MAX(8,CGRectGetMinX(rootBounds)+12);
+    CGFloat rightX=MAX(leftX+CGRectGetWidth(actionFrame)+12,CGRectGetMaxX(rootBounds)-CGRectGetWidth(captionFrame)-12);
     CGFloat actionY=MIN(MAX(CGRectGetMinY(actionFrame),CGRectGetMinY(rootBounds)+150),CGRectGetMaxY(rootBounds)-CGRectGetHeight(actionFrame)-12);
-    CGRect searchFrame=PTPositionFYPSearchView(interactionRoot);
-    UIView *searchLabel=PTFindFYPSearchLabel(interactionRoot);
-    UIView *search=searchLabel ? PTFindFYPSearchContainer(searchLabel,interactionRoot) : nil;
-    CGFloat searchTop=CGRectIsNull(searchFrame) ? CGRectGetMaxY(rootBounds)-72 : CGRectGetMinY(searchFrame);
-    CGFloat captionX=leftX+CGRectGetWidth(actionFrame)+16;
-    CGFloat captionY=MIN(CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12,searchTop-CGRectGetHeight(captionFrame)-16);
-    captionY=MAX(CGRectGetMinY(rootBounds)+150,captionY);
+    CGFloat captionY=MIN(MAX(CGRectGetMinY(captionFrame),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12);
     PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
-    PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(captionX,captionY));
-    creatorAndCaption.hidden=YES;
+    PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
     search.hidden=YES;
+    PTHideFYPSubtitleViews(interactionRoot);
     objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return YES;
 }
