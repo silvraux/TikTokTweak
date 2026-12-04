@@ -16,7 +16,7 @@ Both wallpaper features are device-local display customizations. Images are not 
 
 ## FireTok menu and welcome banner
 
-The injected settings row is named **FireTok** and opens **FireTok settings**. Its subtitle is **FYP layout, wallpapers, and effects**. The row is anchored to TikTok's visible **Account** section marker so it sits between **Activity** and **Account**, rather than being appended under Visibility. The FireTok screen uses a restrained ember header, warm accent color, dark grouped cards, and native-style controls. On first activation, a local in-app banner says **Welcome to firetok** and then dismisses automatically; it is not a system notification and is not uploaded or synced.
+The injected settings row is named **FireTok** and opens **FireTok settings**. Its subtitle is **FYP layout, wallpapers, and effects**. On tables that expose TikTok's native **Account** section, a data-source/delegate proxy inserts FireTok as a real one-row synthetic section immediately before Account, translating the original section and index paths so native rows, selection, headers, and callbacks remain intact. This replaces the earlier coordinate overlay that could leave the row under Visibility. If no compatible table is available, the legacy overlay is retained only as a fallback. The FireTok screen uses a restrained ember header, warm accent color, dark grouped cards, and native-style controls. On first activation, a local in-app banner says **Welcome to firetok** and then dismisses automatically; it is not a system notification and is not uploaded or synced.
 
 ## Profile-background option
 

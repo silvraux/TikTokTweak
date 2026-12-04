@@ -689,6 +689,198 @@ static UIView *PTFindUppermostExactSettingsTextView(UIView *view, NSString *text
     return *best;
 }
 
+static char PTSettingsTableProxyKey;
+static NSInteger PTSettingsOriginalSectionForProxySection(NSInteger section, NSInteger insertedBeforeSection) {
+    return section>insertedBeforeSection ? section-1 : section;
+}
+static NSIndexPath *PTSettingsOriginalIndexPath(NSIndexPath *indexPath, NSInteger insertedBeforeSection) {
+    if (!indexPath || indexPath.section==insertedBeforeSection) return nil;
+    return [NSIndexPath indexPathForRow:indexPath.row inSection:PTSettingsOriginalSectionForProxySection(indexPath.section,insertedBeforeSection)];
+}
+static UIView *PTSettingsFindText(UIView *view, NSString *text) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) return view;
+    for (UIView *subview in view.subviews) {
+        UIView *found=PTSettingsFindText(subview,text);
+        if (found) return found;
+    }
+    return nil;
+}
+static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
+    if (recognizer.state==UIGestureRecognizerStateRecognized) [PTManager.shared openSettings];
+}
+
+@interface PTSettingsTableProxy : NSObject <UITableViewDataSource, UITableViewDelegate>
+@property(nonatomic,weak) id<UITableViewDataSource> originalDataSource;
+@property(nonatomic,weak) id<UITableViewDelegate> originalDelegate;
+@property(nonatomic,weak) UITableView *tableView;
+@property(nonatomic,assign) NSInteger insertedBeforeSection;
+- (BOOL)install;
+- (void)restore;
+@end
+
+@implementation PTSettingsTableProxy
+- (NSInteger)originalSectionForProxySection:(NSInteger)section {
+    return PTSettingsOriginalSectionForProxySection(section,self.insertedBeforeSection);
+}
+- (NSInteger)originalSectionCount {
+    id<UITableViewDataSource> source=self.originalDataSource;
+    if ([source respondsToSelector:@selector(numberOfSectionsInTableView:)]) return [source numberOfSectionsInTableView:self.tableView];
+    return 1;
+}
+- (NSInteger)findAccountSection {
+    id<UITableViewDataSource> source=self.originalDataSource;
+    NSInteger count=[self originalSectionCount];
+    if ([source respondsToSelector:@selector(tableView:titleForHeaderInSection:)]) {
+        for (NSInteger section=0;section<count;section++)
+            if ([[source tableView:self.tableView titleForHeaderInSection:section] isEqualToString:@"Account"]) return section;
+    }
+    for (NSInteger section=0;section<count;section++) {
+        UIView *header=[self.tableView headerViewForSection:section];
+        if (PTSettingsFindText(header,@"Account")) return section;
+    }
+    for (UITableViewCell *cell in self.tableView.visibleCells) {
+        if (!PTSettingsFindText(cell,@"Account")) continue;
+        NSIndexPath *path=[self.tableView indexPathForCell:cell];
+        if (path) return path.section;
+    }
+    return NSNotFound;
+}
+- (BOOL)install {
+    UITableView *table=self.tableView;
+    if (!table) return NO;
+    id<UITableViewDataSource> source=table.dataSource;
+    if (!source || source==self || ![source respondsToSelector:@selector(tableView:numberOfRowsInSection:)]) return NO;
+    self.originalDataSource=source;
+    self.originalDelegate=table.delegate;
+    NSInteger accountSection=[self findAccountSection];
+    if (accountSection==NSNotFound) return NO;
+    self.insertedBeforeSection=accountSection;
+    objc_setAssociatedObject(table,&PTSettingsTableProxyKey,self,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    table.dataSource=self;
+    table.delegate=self;
+    [table reloadData];
+    return YES;
+}
+- (void)restore {
+    UITableView *table=self.tableView;
+    if (!table) return;
+    if (table.dataSource==self) table.dataSource=self.originalDataSource;
+    if (table.delegate==self) table.delegate=self.originalDelegate;
+    objc_setAssociatedObject(table,&PTSettingsTableProxyKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return [self originalSectionCount]+1;
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section==self.insertedBeforeSection) return 1;
+    NSInteger originalSection=[self originalSectionForProxySection:section];
+    return [self.originalDataSource tableView:tableView numberOfRowsInSection:originalSection];
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section==self.insertedBeforeSection) {
+        static NSString * const identifier=@"FireTokNativeSettingsRow";
+        UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:identifier];
+        if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
+        cell.textLabel.text=@"FireTok";
+        cell.detailTextLabel.text=@"FYP layout, wallpapers, and effects";
+        cell.imageView.image=[UIImage systemImageNamed:@"flame.fill"];
+        cell.imageView.tintColor=PTFireAccentColor();
+        cell.textLabel.textColor=UIColor.whiteColor;
+        cell.detailTextLabel.textColor=[UIColor colorWithWhite:1 alpha:.62];
+        cell.backgroundColor=[UIColor colorWithRed:.12 green:.025 blue:.015 alpha:1];
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        cell.tintColor=[UIColor colorWithWhite:1 alpha:.62];
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+        for (UIGestureRecognizer *gesture in [cell.gestureRecognizers copy]) [cell removeGestureRecognizer:gesture];
+        [cell addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(fireTokCellTapped:)]];
+        return cell;
+    }
+    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
+    return [self.originalDataSource tableView:tableView cellForRowAtIndexPath:originalPath];
+}
+- (void)fireTokCellTapped:(UITapGestureRecognizer *)recognizer {
+    PTSettingsFireTokCellTapped(recognizer);
+}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (section==self.insertedBeforeSection) return nil;
+    NSInteger originalSection=[self originalSectionForProxySection:section];
+    return [self.originalDataSource respondsToSelector:_cmd] ? [self.originalDataSource tableView:tableView titleForHeaderInSection:originalSection] : nil;
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section==self.insertedBeforeSection) return nil;
+    NSInteger originalSection=[self originalSectionForProxySection:section];
+    return [self.originalDataSource respondsToSelector:_cmd] ? [self.originalDataSource tableView:tableView titleForFooterInSection:originalSection] : nil;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section==self.insertedBeforeSection) {
+        [tableView deselectRowAtIndexPath:indexPath animated:YES];
+        [PTManager.shared openSettings];
+        return;
+    }
+    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
+    if ([self.originalDelegate respondsToSelector:_cmd]) [self.originalDelegate tableView:tableView didSelectRowAtIndexPath:originalPath];
+}
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    if (section==self.insertedBeforeSection) return nil;
+    NSInteger originalSection=[self originalSectionForProxySection:section];
+    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView viewForHeaderInSection:originalSection] : nil;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    if (section==self.insertedBeforeSection) return 10;
+    NSInteger originalSection=[self originalSectionForProxySection:section];
+    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView heightForHeaderInSection:originalSection] : UITableViewAutomaticDimension;
+}
+- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
+    if (section==self.insertedBeforeSection) return nil;
+    NSInteger originalSection=[self originalSectionForProxySection:section];
+    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView viewForFooterInSection:originalSection] : nil;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    if (section==self.insertedBeforeSection) return 10;
+    NSInteger originalSection=[self originalSectionForProxySection:section];
+    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView heightForFooterInSection:originalSection] : UITableViewAutomaticDimension;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section==self.insertedBeforeSection) return 62;
+    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
+    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView heightForRowAtIndexPath:originalPath] : UITableViewAutomaticDimension;
+}
+- (CGFloat)tableView:(UITableView *)tableView estimatedHeightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section==self.insertedBeforeSection) return 62;
+    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
+    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView estimatedHeightForRowAtIndexPath:originalPath] : 62;
+}
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section==self.insertedBeforeSection) return;
+    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
+    if ([self.originalDelegate respondsToSelector:_cmd]) [self.originalDelegate tableView:tableView willDisplayCell:cell forRowAtIndexPath:originalPath];
+}
+- (BOOL)tableView:(UITableView *)tableView shouldHighlightRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section==self.insertedBeforeSection) return YES;
+    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
+    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView shouldHighlightRowAtIndexPath:originalPath] : YES;
+}
+- (BOOL)respondsToSelector:(SEL)selector {
+    return [super respondsToSelector:selector] || [self.originalDataSource respondsToSelector:selector] || [self.originalDelegate respondsToSelector:selector];
+}
+- (id)forwardingTargetForSelector:(SEL)selector {
+    if ([self.originalDataSource respondsToSelector:selector]) return self.originalDataSource;
+    if ([self.originalDelegate respondsToSelector:selector]) return self.originalDelegate;
+    return [super forwardingTargetForSelector:selector];
+}
+@end
+
+static UITableView *PTFindSettingsTableView(UIView *view) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    if ([view isKindOfClass:UITableView.class]) return (UITableView *)view;
+    for (UIView *subview in view.subviews) {
+        UITableView *found=PTFindSettingsTableView(subview);
+        if (found) return found;
+    }
+    return nil;
+}
+
 @implementation PTProfileBackgroundSettingsController
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -1016,6 +1208,22 @@ static UIView *PTFindUppermostExactSettingsTextView(UIView *view, NSString *text
 - (void)refreshForSettingsController:(UIViewController *)controller {
     UIView *page=controller.viewIfLoaded;
     if (!page || ![self isSettingsController:controller]) return;
+    UITableView *table=PTFindSettingsTableView(page);
+    if (table) {
+        PTSettingsTableProxy *proxy=objc_getAssociatedObject(table,&PTSettingsTableProxyKey);
+        if (!proxy || table.dataSource!=proxy || table.delegate!=proxy) {
+            [proxy restore];
+            proxy=[PTSettingsTableProxy new];
+            proxy.tableView=table;
+            if ([proxy install]) {
+                [self.settingsEntry removeFromSuperview];
+                return;
+            }
+        } else {
+            [self.settingsEntry removeFromSuperview];
+            return;
+        }
+    }
     if (!self.settingsEntry) {
         self.settingsEntry=[UIButton buttonWithType:UIButtonTypeSystem];
         self.settingsEntry.accessibilityIdentifier=@"FireTokSettingsEntry";
@@ -1041,7 +1249,7 @@ static UIView *PTFindUppermostExactSettingsTextView(UIView *view, NSString *text
         [self.settingsEntry addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
     }
     UIView *list=nil;
-    for (UIView *subview in page.subviews) if ([subview isKindOfClass:UITableView.class] || [subview isKindOfClass:UIScrollView.class]) { list=subview; break; }
+    for (UIView *subview in page.subviews) if ([subview isKindOfClass:UIScrollView.class]) { list=subview; break; }
     UIView *host=list ?: page;
     if (self.settingsEntry.superview!=host) { [self.settingsEntry removeFromSuperview]; [host addSubview:self.settingsEntry]; }
     CGFloat height=56, width=MAX(0,host.bounds.size.width-32);
