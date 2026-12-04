@@ -133,6 +133,7 @@ static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
 static char PTProfileWallpaperButtonKey;
 static char PTWallpaperPickerProfileKey;
+static char PTTabBarAccentLineKey;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
 static BOOL PTViewIsInsideActiveInboxHost(UIView *view) {
@@ -882,8 +883,53 @@ static UIViewController *PTTop(void) {
     }
     return controller;
 }
+static void PTApplyLiquidGlassTabBar(UITabBar *tabBar) {
+    if (!tabBar || tabBar.hidden || !tabBar.window) return;
+    UITabBarAppearance *appearance=[[UITabBarAppearance alloc] init];
+    [appearance configureWithTransparentBackground];
+    appearance.backgroundEffect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+    appearance.backgroundColor=[UIColor colorWithWhite:1 alpha:.06];
+    appearance.shadowColor=UIColor.clearColor;
+    appearance.backgroundImage=nil;
+    appearance.shadowImage=nil;
+    tabBar.standardAppearance=appearance;
+    if (@available(iOS 15.0,*)) tabBar.scrollEdgeAppearance=appearance;
+    tabBar.translucent=YES;
+    tabBar.layer.borderWidth=0;
+    tabBar.layer.borderColor=UIColor.clearColor.CGColor;
+    UIView *line=objc_getAssociatedObject(tabBar,&PTTabBarAccentLineKey);
+    if (!line) {
+        line=[UIView new];
+        line.accessibilityIdentifier=@"TikTokTweakTabBarAccentLine";
+        line.userInteractionEnabled=NO;
+        line.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+            return traits.userInterfaceStyle==UIUserInterfaceStyleDark ?
+                [UIColor colorWithWhite:1 alpha:.62] : [UIColor colorWithWhite:0 alpha:.28];
+        }];
+        line.layer.cornerRadius=1;
+        objc_setAssociatedObject(tabBar,&PTTabBarAccentLineKey,line,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (line.superview!=tabBar) [tabBar addSubview:line];
+    CGFloat horizontalInset=24;
+    CGFloat height=2;
+    line.frame=CGRectMake(horizontalInset,1,MAX(0,CGRectGetWidth(tabBar.bounds)-horizontalInset*2),height);
+    line.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleBottomMargin;
+    [tabBar bringSubviewToFront:line];
+}
+static void PTApplyLiquidGlassTabBarsInView(UIView *view) {
+    if (!view) return;
+    if ([view isKindOfClass:UITabBar.class]) PTApplyLiquidGlassTabBar((UITabBar *)view);
+    for (UIView *subview in view.subviews) PTApplyLiquidGlassTabBarsInView(subview);
+}
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
+        if (PTIsTargetTikTokBuild()) {
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                for (UIWindow *window in ((UIWindowScene *)scene).windows)
+                    if (window.windowLevel==UIWindowLevelNormal) PTApplyLiquidGlassTabBarsInView(window);
+            }
+        }
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
