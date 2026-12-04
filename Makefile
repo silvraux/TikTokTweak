@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = TikTokTweak
 
-TikTokTweak_FILES = Tweak.xm
+TikTokTweak_FILES = Tweak.xm PTFireTokProfileShortcutRemoval.xm
 TikTokTweak_CFLAGS = -fobjc-arc
 TikTokTweak_FRAMEWORKS = UIKit Foundation PhotosUI QuartzCore
 
