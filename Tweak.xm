@@ -193,7 +193,7 @@ static void PTApplyInboxWallpaper(UIViewController *controller) {
     }
     wallpaper.alpha=PTInboxWallpaperOpacity();
     wallpaper.hidden=(wallpaper.image==nil);
-    wallpaper.frame=host.bounds;
+    if (!CGRectEqualToRect(wallpaper.frame,host.bounds)) wallpaper.frame=host.bounds;
     if (wallpaper.superview!=host) [host insertSubview:wallpaper atIndex:0];
     else if (host.subviews.firstObject!=wallpaper) [host sendSubviewToBack:wallpaper];
     PTSetScrollSurfaces(host,YES);
@@ -243,6 +243,7 @@ static void PTApplyProfileWallpaper(UIViewController *controller) {
 
 static IMP PTOriginalInboxViewDidLoad=NULL;
 static IMP PTOriginalInboxViewDidAppear=NULL;
+static IMP PTOriginalInboxViewDidLayoutSubviews=NULL;
 static IMP PTOriginalProfileWallpaperViewDidAppear=NULL;
 static IMP PTOriginalProfileWallpaperViewDidLayoutSubviews=NULL;
 static void PTInboxViewDidLoadHook(id self, SEL _cmd) {
@@ -253,12 +254,17 @@ static void PTInboxViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
     if (PTOriginalInboxViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalInboxViewDidAppear)(self,_cmd,animated);
     PTApplyInboxWallpaper((UIViewController *)self);
 }
+static void PTInboxViewDidLayoutSubviewsHook(id self, SEL _cmd) {
+    if (PTOriginalInboxViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalInboxViewDidLayoutSubviews)(self,_cmd);
+    PTApplyInboxWallpaper((UIViewController *)self);
+}
 static void PTInstallInboxWallpaperHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("TTKInboxWidgetViewController");
     if (!cls) return;
     SEL loadSelector=@selector(viewDidLoad);
     SEL appearSelector=@selector(viewDidAppear:);
+    SEL layoutSelector=@selector(viewDidLayoutSubviews);
     Method loadMethod=PTDirectMethod(cls,loadSelector);
     Method appearMethod=PTDirectMethod(cls,appearSelector);
     if (loadMethod && PTMethodHasSimpleSignature(loadMethod,'v') && !PTOriginalInboxViewDidLoad) {
@@ -266,6 +272,15 @@ static void PTInstallInboxWallpaperHooks(void) {
     }
     if (appearMethod && PTMethodHasVoidBoolArgumentSignature(appearMethod) && !PTOriginalInboxViewDidAppear) {
         PTOriginalInboxViewDidAppear=method_setImplementation(appearMethod,(IMP)PTInboxViewDidAppearHook);
+    }
+    Method layoutMethod=PTDirectMethod(cls,layoutSelector);
+    if (layoutMethod && PTMethodHasSimpleSignature(layoutMethod,'v') && !PTOriginalInboxViewDidLayoutSubviews) {
+        PTOriginalInboxViewDidLayoutSubviews=method_setImplementation(layoutMethod,(IMP)PTInboxViewDidLayoutSubviewsHook);
+    } else if (!layoutMethod && !PTOriginalInboxViewDidLayoutSubviews) {
+        Method inheritedLayoutMethod=class_getInstanceMethod(cls,layoutSelector);
+        if (inheritedLayoutMethod && PTMethodHasSimpleSignature(inheritedLayoutMethod,'v') &&
+            class_addMethod(cls,layoutSelector,(IMP)PTInboxViewDidLayoutSubviewsHook,method_getTypeEncoding(inheritedLayoutMethod)))
+            PTOriginalInboxViewDidLayoutSubviews=method_getImplementation(inheritedLayoutMethod);
     }
 }
 static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
@@ -524,15 +539,17 @@ static void PTInstallInboxWallpaperButton(UIViewController *controller) {
     CGFloat size=36;
     CGFloat x=MAX(12,CGRectGetWidth(root.bounds)-94);
     CGFloat y=root.safeAreaInsets.top+8;
-    button.frame=CGRectMake(x,y,size,size);
+    CGRect frame=CGRectMake(x,y,size,size);
+    if (!CGRectEqualToRect(button.frame,frame)) button.frame=frame;
     button.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleBottomMargin;
-    [root bringSubviewToFront:button];
+    if (root.subviews.lastObject!=button) [root bringSubviewToFront:button];
 }
 
 static void PTInstallProfileWallpaperButton(UIViewController *controller) {
     if (!controller.isViewLoaded || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"]) return;
-    UIView *root=PTProfileWallpaperHostView(controller);
-    if (!root) return;
+    UIView *banner=PTProfileWallpaperHostView(controller);
+    UIView *root=controller.view;
+    if (!banner || !root) return;
     UIButton *button=objc_getAssociatedObject(controller,&PTProfileWallpaperButtonKey);
     if (!button) {
         button=[UIButton buttonWithType:UIButtonTypeSystem];
@@ -552,9 +569,12 @@ static void PTInstallProfileWallpaperButton(UIViewController *controller) {
     PTManager.shared.profilePresenter=controller;
     if (button.superview!=root) [root addSubview:button];
     CGFloat size=36;
-    CGFloat x=MAX(12,CGRectGetWidth(root.bounds)-94);
-    CGFloat y=root==controller.view ? root.safeAreaInsets.top+8 : 8;
-    button.frame=CGRectMake(x,y,size,size);
+    CGRect bannerFrame=[banner convertRect:banner.bounds toView:root];
+    CGFloat rightEdge=CGRectGetMinX(root.bounds)+CGRectGetWidth(root.bounds)-root.safeAreaInsets.right-12;
+    CGFloat x=MAX(CGRectGetMinX(root.bounds)+12,MIN(rightEdge-size,CGRectGetMaxX(bannerFrame)-size-12));
+    CGFloat y=MAX(root.safeAreaInsets.top+8,CGRectGetMinY(bannerFrame)+8);
+    CGRect frame=CGRectMake(x,y,size,size);
+    if (!CGRectEqualToRect(button.frame,frame)) button.frame=frame;
     button.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleBottomMargin;
     if (root.subviews.lastObject!=button) [root bringSubviewToFront:button];
 }
