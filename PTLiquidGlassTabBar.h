@@ -85,9 +85,9 @@ static void PTRestoreLiquidGlassTabBar(UIView *bar) {
     objc_setAssociatedObject(bar,&PTTabBarGlassStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     state.applying=NO;
 }
-static void PTApplyLiquidGlassTabBar(UIView *bar) {
+static void PTApplyLiquidGlassTabBar(UITabBar *bar) {
     if (!NSThread.isMainThread || !PTIsTargetTikTokBuild()) return;
-    if (![NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"] || !bar.window || bar.hidden || bar.alpha<.01) return;
+    if (![bar isKindOfClass:UITabBar.class] || bar.items.count!=5 || !bar.window || bar.hidden || bar.alpha<.01) return;
     if (UIAccessibilityIsReduceTransparencyEnabled()) { PTRestoreLiquidGlassTabBar(bar); return; }
     CGFloat width=CGRectGetWidth(bar.bounds), height=CGRectGetHeight(bar.bounds);
     CGFloat activeHeight=height-MAX(0,bar.safeAreaInsets.bottom);
@@ -114,10 +114,13 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
     CGRect frame=CGRectMake(12,(activeHeight-capsuleHeight)*.5,width-24,capsuleHeight);
     state.backdrop.frame=frame;
     [state.backdrop updateDarkMaterial:PTGlassNeedsDarkMaterial(bar)];
-    // The backdrop is non-interactive and sits below TikTok's five native hit controls.
-    NSInteger insertion=MIN(3,(NSInteger)bar.subviews.count);
-    if (state.backdrop.superview!=bar) [bar insertSubview:state.backdrop atIndex:insertion];
-    else if ([bar.subviews indexOfObject:state.backdrop]>insertion) [bar insertSubview:state.backdrop atIndex:insertion];
+    // The backdrop is non-interactive and must remain behind every native item.
+    // Index zero is deliberate: no native tab item is moved or replaced.
+    if (state.backdrop.superview!=bar) [bar insertSubview:state.backdrop atIndex:0];
+    else if ([bar.subviews indexOfObject:state.backdrop]!=0) [bar insertSubview:state.backdrop atIndex:0];
+    for (UIView *subview in [bar.subviews copy]) {
+        if (subview!=state.backdrop && [subview.accessibilityIdentifier isEqualToString:@"TikTokTweakLiquidGlassTabBar"]) [subview removeFromSuperview];
+    }
     [state.backdrop setNeedsLayout];
     state.applying=NO;
 }
@@ -125,9 +128,11 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
 static void PTApplyLiquidGlassTabBarsForController(UIViewController *controller, NSHashTable *visited) {
     if (!controller || [visited containsObject:controller]) return;
     [visited addObject:controller];
-    if (controller.isViewLoaded) {
-        UIView *bar=PTFindExactView(controller.view,@"TTKTabBar");
-        if (bar) PTApplyLiquidGlassTabBar(bar);
+    if ([controller isKindOfClass:UITabBarController.class]) {
+        UITabBar *bar=((UITabBarController *)controller).tabBar;
+        // The controller-owned bar and its five public native items are the
+        // only verified target. Unknown/custom containers remain unchanged.
+        if (bar.items.count==5) PTApplyLiquidGlassTabBar(bar);
     }
     for (UIViewController *child in controller.childViewControllers) PTApplyLiquidGlassTabBarsForController(child,visited);
     PTApplyLiquidGlassTabBarsForController(controller.presentedViewController,visited);
