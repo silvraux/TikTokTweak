@@ -700,7 +700,7 @@ static UIColor *PTFireDeepColor(void) {
 }
 @end
 
-static UIView *PTFireTokHeaderView(CGFloat width) {
+static UIView *PTMakeFireTokHeaderView(CGFloat width) {
     return [[PTFireTokHeaderView alloc] initWithFrame:CGRectMake(0,0,width,132)];
 }
 static UIView *PTFindExactSettingsTextView(UIView *view, NSString *text) {
@@ -926,7 +926,7 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
     self.tableView.tintColor=PTFireAccentColor();
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=60;
-    self.tableView.tableHeaderView=PTFireTokHeaderView(CGRectGetWidth(self.tableView.bounds));
+    self.tableView.tableHeaderView=PTMakeFireTokHeaderView(CGRectGetWidth(self.tableView.bounds));
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
 }
 - (void)viewDidLayoutSubviews {
