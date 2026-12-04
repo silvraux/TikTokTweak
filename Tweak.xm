@@ -133,6 +133,25 @@ static BOOL PTMethodHasVoidIntegerArgumentSignature(Method method) {
     free(argumentType);
     return valid;
 }
+static BOOL PTMethodHasVoidTwoObjectArgumentSignature(Method method) {
+    if (!method || method_getNumberOfArguments(method)!=4) return NO;
+    char *returnType=method_copyReturnType(method);
+    char *selfType=method_copyArgumentType(method,0);
+    char *selectorType=method_copyArgumentType(method,1);
+    char *firstArgumentType=method_copyArgumentType(method,2);
+    char *secondArgumentType=method_copyArgumentType(method,3);
+    BOOL valid=returnType && returnType[0]=='v' && returnType[1]=='\0' &&
+        selfType && selfType[0]=='@' && selfType[1]=='\0' &&
+        selectorType && selectorType[0]==':' && selectorType[1]=='\0' &&
+        firstArgumentType && firstArgumentType[0]=='@' && firstArgumentType[1]=='\0' &&
+        secondArgumentType && secondArgumentType[0]=='@' && secondArgumentType[1]=='\0';
+    free(returnType);
+    free(selfType);
+    free(selectorType);
+    free(firstArgumentType);
+    free(secondArgumentType);
+    return valid;
+}
 static Method PTDirectMethod(Class cls, SEL selector) {
     if (!cls || !selector) return NULL;
     unsigned int count=0;
@@ -180,6 +199,8 @@ static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
 static IMP PTOriginalLikeSetSelected=NULL;
 static IMP PTOriginalLikeSendActions=NULL;
+static IMP PTOriginalLikeTouchesEnded=NULL;
+static IMP PTOriginalLikeViewTouchesEnded=NULL;
 static CFTimeInterval PTLastFireLikeTime=0;
 static void PTShowFireLike(UIView *button) {
     UIWindow *window=button.window;
@@ -236,8 +257,26 @@ static void PTLikeSendActionsHook(id self, SEL _cmd, UIControlEvents events) {
         });
     }
 }
+static BOOL PTIsLikeButtonView(UIView *view) {
+    Class likeViewClass=objc_getClass("TikTokFeedInteractionBiz.PlayInteractionLikeView");
+    if (!likeViewClass) return NO;
+    for (UIView *candidate=view.superview; candidate; candidate=candidate.superview)
+        if ([candidate isKindOfClass:likeViewClass]) return YES;
+    return NO;
+}
+static void PTLikeButtonTouchesEndedHook(id self, SEL _cmd, NSSet *touches, UIEvent *event) {
+    if (PTOriginalLikeTouchesEnded)
+        ((void(*)(id,SEL,NSSet *,UIEvent *))PTOriginalLikeTouchesEnded)(self,_cmd,touches,event);
+    if (PTIsLikeButtonView((UIView *)self)) PTMaybeShowFireLike((UIView *)self);
+}
+static void PTLikeViewTouchesEndedHook(id self, SEL _cmd, NSSet *touches, UIEvent *event) {
+    if (PTOriginalLikeViewTouchesEnded)
+        ((void(*)(id,SEL,NSSet *,UIEvent *))PTOriginalLikeViewTouchesEnded)(self,_cmd,touches,event);
+    PTMaybeShowFireLike((UIView *)self);
+}
 static void PTInstallLikeAnimationHook(void) {
-    if (!PTIsTargetTikTokBuild() || (PTOriginalLikeSetSelected && PTOriginalLikeSendActions)) return;
+    if (!PTIsTargetTikTokBuild() || (PTOriginalLikeSetSelected && PTOriginalLikeSendActions &&
+        PTOriginalLikeTouchesEnded && PTOriginalLikeViewTouchesEnded)) return;
     Class cls=objc_getClass("AWEFeedVideoButton");
     if (!PTOriginalLikeSetSelected) {
         SEL selector=@selector(setSelected:);
@@ -259,6 +298,29 @@ static void PTInstallLikeAnimationHook(void) {
             Method inherited=class_getInstanceMethod(cls,selector);
             if (inherited && PTMethodHasVoidIntegerArgumentSignature(inherited) && class_addMethod(cls,selector,(IMP)PTLikeSendActionsHook,method_getTypeEncoding(inherited)))
                 PTOriginalLikeSendActions=method_getImplementation(inherited);
+        }
+    }
+    if (!PTOriginalLikeTouchesEnded) {
+        SEL selector=@selector(touchesEnded:withEvent:);
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasVoidTwoObjectArgumentSignature(method))
+            PTOriginalLikeTouchesEnded=method_setImplementation(method,(IMP)PTLikeButtonTouchesEndedHook);
+        else if (!method) {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasVoidTwoObjectArgumentSignature(inherited) && class_addMethod(cls,selector,(IMP)PTLikeButtonTouchesEndedHook,method_getTypeEncoding(inherited)))
+                PTOriginalLikeTouchesEnded=method_getImplementation(inherited);
+        }
+    }
+    Class likeViewClass=objc_getClass("TikTokFeedInteractionBiz.PlayInteractionLikeView");
+    if (!PTOriginalLikeViewTouchesEnded && likeViewClass) {
+        SEL selector=@selector(touchesEnded:withEvent:);
+        Method method=PTDirectMethod(likeViewClass,selector);
+        if (method && PTMethodHasVoidTwoObjectArgumentSignature(method))
+            PTOriginalLikeViewTouchesEnded=method_setImplementation(method,(IMP)PTLikeViewTouchesEndedHook);
+        else if (!method) {
+            Method inherited=class_getInstanceMethod(likeViewClass,selector);
+            if (inherited && PTMethodHasVoidTwoObjectArgumentSignature(inherited) && class_addMethod(likeViewClass,selector,(IMP)PTLikeViewTouchesEndedHook,method_getTypeEncoding(inherited)))
+                PTOriginalLikeViewTouchesEnded=method_getImplementation(inherited);
         }
     }
 }
