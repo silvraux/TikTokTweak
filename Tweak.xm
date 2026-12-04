@@ -1067,6 +1067,8 @@ static IMP PTOriginalFYPInteractionLayout=NULL;
 static IMP PTOriginalFYPRuntimeRootLayout=NULL;
 static IMP PTOriginalFYPInteractionMainLayout=NULL;
 static IMP PTOriginalFYPInteractionStackLayout=NULL;
+static IMP PTOriginalFYPFeedCellLayout=NULL;
+static IMP PTOriginalFYPRuntimeFeedCellLayout=NULL;
 static void PTScheduleFYPLayoutBurst(UIView *root) {
     if (!root || [objc_getAssociatedObject(root,&PTFYPBurstScheduledKey) boolValue]) return;
     objc_setAssociatedObject(root,&PTFYPBurstScheduledKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1105,6 +1107,22 @@ static void PTFYPInteractionMainLayoutHook(id self, SEL _cmd) {
 static void PTFYPInteractionStackLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionStackLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionStackLayout)(self,_cmd);
     UIView *root=PTFYPInteractionRootAncestor((UIView *)self);
+    if (!root) return;
+    PTApplyFYPLayoutToInteractionRoot(root);
+    PTScheduleFYPLayoutBurst(root);
+}
+static void PTFYPFeedCellLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalFYPFeedCellLayout) ((void(*)(id,SEL))PTOriginalFYPFeedCellLayout)(self,_cmd);
+    UIViewController *controller=(UIViewController *)self;
+    UIView *root=controller.isViewLoaded ? PTFindViewOfRuntimeClass(controller.view, @"TTKFeedInteractionRootView") : nil;
+    if (!root) return;
+    PTApplyFYPLayoutToInteractionRoot(root);
+    PTScheduleFYPLayoutBurst(root);
+}
+static void PTFYPRuntimeFeedCellLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalFYPRuntimeFeedCellLayout) ((void(*)(id,SEL))PTOriginalFYPRuntimeFeedCellLayout)(self,_cmd);
+    UIViewController *controller=(UIViewController *)self;
+    UIView *root=controller.isViewLoaded ? PTFindViewOfRuntimeClass(controller.view, @"TTKFeedInteractionRootView") : nil;
     if (!root) return;
     PTApplyFYPLayoutToInteractionRoot(root);
     PTScheduleFYPLayoutBurst(root);
@@ -1150,6 +1168,27 @@ static void PTInstallFYPLayoutHook(void) {
             Method inherited=class_getInstanceMethod(cls,selector);
             if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionMainLayoutHook,method_getTypeEncoding(inherited)))
                 PTOriginalFYPInteractionMainLayout=method_getImplementation(inherited);
+        }
+    }
+    SEL controllerSelector=@selector(viewDidLayoutSubviews);
+    if (!PTOriginalFYPFeedCellLayout) {
+        Class cls=objc_getClass("AWEFeedCellViewController");
+        Method method=PTDirectMethod(cls,controllerSelector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) PTOriginalFYPFeedCellLayout=method_setImplementation(method,(IMP)PTFYPFeedCellLayoutHook);
+        else {
+            Method inherited=class_getInstanceMethod(cls,controllerSelector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,controllerSelector,(IMP)PTFYPFeedCellLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalFYPFeedCellLayout=method_getImplementation(inherited);
+        }
+    }
+    if (!PTOriginalFYPRuntimeFeedCellLayout) {
+        Class cls=objc_getClass("NSKVONotifying_AWEFeedCellViewController_hmd_subfix_");
+        Method method=PTDirectMethod(cls,controllerSelector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) PTOriginalFYPRuntimeFeedCellLayout=method_setImplementation(method,(IMP)PTFYPRuntimeFeedCellLayoutHook);
+        else {
+            Method inherited=class_getInstanceMethod(cls,controllerSelector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,controllerSelector,(IMP)PTFYPRuntimeFeedCellLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalFYPRuntimeFeedCellLayout=method_getImplementation(inherited);
         }
     }
 }
