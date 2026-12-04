@@ -19,11 +19,10 @@ static NSString * const PTWelcomeShownKey = @"pt_firetok_welcome_shown";
 static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
 static void PTSetGateEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTGatePreferenceKey]; }
 static BOOL PTFYPLayoutEnabled(void) {
-    // The runtime hierarchy for captions/subtitles is not verified. Keep native
-    // FYP layout and content untouched until device evidence identifies it.
-    return NO;
+    NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:PTFYPLayoutEnabledKey];
+    return value ? value.boolValue : YES;
 }
-static void PTSetFYPLayoutEnabled(BOOL enabled) { (void)enabled; [NSUserDefaults.standardUserDefaults setBool:NO forKey:PTFYPLayoutEnabledKey]; }
+static void PTSetFYPLayoutEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTFYPLayoutEnabledKey]; }
 static NSString *PTInboxWallpaperPath(void) {
     NSURL *directory=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     return directory ? [directory URLByAppendingPathComponent:PTInboxWallpaperFilename].path : nil;
@@ -889,7 +888,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
         if (indexPath.row==0) {
             cell.textLabel.text=@"FYP Layout";
             cell.detailTextLabel.text=@"Customize the local FYP layout";
-            UISwitch *toggle=[UISwitch new]; toggle.on=NO; toggle.enabled=NO;
+            UISwitch *toggle=[UISwitch new]; toggle.on=PTFYPLayoutEnabled(); toggle.enabled=PTIsTargetTikTokBuild();
             [toggle addTarget:self action:@selector(fypLayoutChanged:) forControlEvents:UIControlEventValueChanged]; cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
         } else if (indexPath.row==1) {
             cell.textLabel.text=@"Apply FYP Layout"; cell.detailTextLabel.text=@"Apply the local layout to the visible FYP"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
@@ -1402,7 +1401,7 @@ static void PTFYPRuntimeFeedCellLayoutHook(id self, SEL _cmd) {
     PTScheduleFYPLayoutBurst(root);
 }
 static void PTInstallFYPLayoutHook(void) {
-    if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled()) return;
+    if (!PTIsTargetTikTokBuild()) return;
     SEL selector=@selector(layoutSubviews);
     if (!PTOriginalFYPInteractionLayout) {
         Class cls=objc_getClass("TTKFeedInteractionRootView");
