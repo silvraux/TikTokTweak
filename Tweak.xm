@@ -703,26 +703,6 @@ static UIColor *PTFireDeepColor(void) {
 static UIView *PTMakeFireTokHeaderView(CGFloat width) {
     return [[PTFireTokHeaderView alloc] initWithFrame:CGRectMake(0,0,width,132)];
 }
-static UIView *PTFindExactSettingsTextView(UIView *view, NSString *text) {
-    if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) return view;
-    for (UIView *subview in view.subviews) {
-        UIView *found=PTFindExactSettingsTextView(subview,text);
-        if (found) return found;
-    }
-    return nil;
-}
-static UIView *PTFindUppermostExactSettingsTextView(UIView *view, NSString *text, UIView *root, UIView **best) {
-    if (!view || view.hidden || view.alpha<.05) return *best;
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) {
-        CGFloat candidateY=CGRectGetMinY([view convertRect:view.bounds toView:root]);
-        CGFloat bestY=*best ? CGRectGetMinY([*best convertRect:(*best).bounds toView:root]) : CGFLOAT_MAX;
-        if (!*best || candidateY<bestY) *best=view;
-    }
-    for (UIView *subview in view.subviews) PTFindUppermostExactSettingsTextView(subview,text,root,best);
-    return *best;
-}
-
 static char PTSettingsTableProxyKey;
 static NSInteger PTSettingsOriginalSectionForProxySection(NSInteger section, NSInteger insertedBeforeSection) {
     return section>insertedBeforeSection ? section-1 : section;
