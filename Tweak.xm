@@ -834,16 +834,6 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
 }
 @end
 
-static UITableView *PTFindSettingsTableView(UIView *view) {
-    if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UITableView.class]) return (UITableView *)view;
-    for (UIView *subview in view.subviews) {
-        UITableView *found=PTFindSettingsTableView(subview);
-        if (found) return found;
-    }
-    return nil;
-}
-
 static UIView *PTFindSettingsAnchorView(UIView *view) {
     if (!view || view.hidden || view.alpha<.05) return nil;
     if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:@"settings and privacy"]) return view;
