@@ -767,9 +767,9 @@ static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
     if (!source || source==self || ![source respondsToSelector:@selector(tableView:numberOfRowsInSection:)]) return NO;
     self.originalDataSource=source;
     self.originalDelegate=table.delegate;
-    NSInteger accountSection=[self findAccountSection];
-    if (accountSection==NSNotFound) return NO;
-    self.insertedBeforeSection=accountSection;
+    // FireTok is a synthetic native section at the very top, before Activity.
+    // Keep all original sections translated unchanged after this insertion.
+    self.insertedBeforeSection=0;
     objc_setAssociatedObject(table,&PTSettingsTableProxyKey,self,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     table.dataSource=self;
     table.delegate=self;
