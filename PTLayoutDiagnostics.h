@@ -174,18 +174,21 @@ static BOOL PTCaptureLocalLayoutDiagnostics(NSError **error) {
         if (!path.length) return PTDiagnosticFail(error,4,@"The app's Library/Caches directory is unavailable.",nil);
         NSFileManager *fm=NSFileManager.defaultManager; NSError *cause=nil;
         NSURL *destination=[NSURL fileURLWithPath:path], *directory=[destination URLByDeletingLastPathComponent];
+        // The capture must remain usable even when iOS rejects optional cache metadata.
+        // Create the directory first; protection and backup exclusion are best-effort.
+        if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:&cause])
+            return PTDiagnosticFail(error,5,@"Could not create the diagnostics cache directory.",cause);
         NSDictionary *attributes=@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication};
-        if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:attributes error:&cause] ||
-            ![fm setAttributes:attributes ofItemAtPath:directory.path error:&cause] ||
-            ![directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&cause])
-            return PTDiagnosticFail(error,5,@"Could not prepare a protected, backup-excluded diagnostics cache directory.",cause);
+        [fm setAttributes:attributes ofItemAtPath:directory.path error:NULL];
+        [directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
         NSURL *staging=[directory URLByAppendingPathComponent:[NSString stringWithFormat:@".layout-hierarchy-%@.tmp",NSUUID.UUID.UUIDString]];
-        if (![s.output writeToURL:staging options:NSDataWritingAtomic|NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:&cause] ||
-            ![staging setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&cause]) {
+        if (![s.output writeToURL:staging options:NSDataWritingAtomic error:&cause]) {
             [fm removeItemAtURL:staging error:NULL];
-            return PTDiagnosticFail(error,6,@"Could not write the protected, backup-excluded capture; the previous capture was not replaced.",cause);
+            return PTDiagnosticFail(error,6,@"Could not write the local hierarchy capture; the previous capture was not replaced.",cause);
         }
-        // Same-directory rename publishes atomically, preserving staging protection/exclusion metadata.
+        [staging setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+        [fm setAttributes:attributes ofItemAtPath:staging.path error:NULL];
+        // Same-directory rename publishes the successfully written capture atomically.
         if (rename(staging.path.fileSystemRepresentation,path.fileSystemRepresentation)!=0) {
             int savedErrno=errno; [fm removeItemAtURL:staging error:NULL];
             return PTDiagnosticFail(error,7,@"Could not atomically replace the capture; the previous capture was not replaced.",

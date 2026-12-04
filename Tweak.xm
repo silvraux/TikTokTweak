@@ -8,6 +8,9 @@
 static NSString * const PTGatePreferenceKey = @"pt_profile_bg_gate";
 static NSString * const PTInboxWallpaperOpacityKey = @"pt_inbox_wallpaper_opacity";
 static NSString * const PTProfileWallpaperOpacityKey = @"pt_profile_wallpaper_opacity";
+static NSString * const PTLayoutCaptureSavedKey = @"pt_layout_capture_saved";
+static NSString * const PTLayoutCaptureDateKey = @"pt_layout_capture_date";
+static NSString * const PTLayoutCaptureErrorKey = @"pt_layout_capture_error";
 static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
 static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
@@ -36,8 +39,19 @@ static CGFloat PTProfileWallpaperOpacity(void) {
     id value=[NSUserDefaults.standardUserDefaults objectForKey:PTProfileWallpaperOpacityKey];
     return value ? MIN(.80,MAX(.12,[value doubleValue])) : .48;
 }
+static NSString *PTLayoutCaptureStatus(void) {
+    NSDate *date=[NSUserDefaults.standardUserDefaults objectForKey:PTLayoutCaptureDateKey];
+    if (![date isKindOfClass:NSDate.class]) return nil;
+    NSDateFormatter *formatter=[NSDateFormatter new];
+    formatter.dateStyle=NSDateFormatterShortStyle; formatter.timeStyle=NSDateFormatterShortStyle;
+    BOOL saved=[NSUserDefaults.standardUserDefaults boolForKey:PTLayoutCaptureSavedKey];
+    NSString *status=[NSString stringWithFormat:@"Last capture %@ at %@",saved ? @"saved" : @"failed",[formatter stringFromDate:date]];
+    NSString *detail=[NSUserDefaults.standardUserDefaults stringForKey:PTLayoutCaptureErrorKey];
+    return detail.length && !saved ? [status stringByAppendingFormat:@" • %@",detail] : status;
+}
 static UIWindow *PTWindow(void);
 static UIViewController *PTTop(void);
+static void PTPresentDiagnosticsResult(BOOL saved, NSError *error);
 static void PTRefreshInboxWallpaperViews(void);
 static void PTInstallInboxWallpaperButton(UIViewController *controller);
 static void PTInstallProfileWallpaperButton(UIViewController *controller);
@@ -463,7 +477,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     if (section==0) return @"This switch changes two local TikTok UI gates only. TikTok controls account eligibility and whether a save is accepted.";
     if (section==1) return @"Inbox wallpaper is stored on this device and shown behind the main Inbox list in TikTok 47.6.0 build 476038. It is not uploaded or synced, and it does not change individual chat wallpapers.";
     if (section==2) return @"Profile banner wallpaper is stored on this device and shown behind your own profile banner area only. It is not uploaded or visible to other users. Use the slider to balance the image against banner text and controls.";
-    if (section==4) return @"FYP repositioning is disabled until real containers are verified. Capture runs once, 10 seconds after you request it. Return to the FYP before it runs. Export uses the standard iOS share sheet only after you choose it. The file records class names, layout geometry, and target/action selector names, but no captions, account data, or images. No automatic upload or sync.";
+    if (section==4) return @"Capture runs once, 10 seconds after you request it. Close Settings and return to the FYP before it runs; a result alert appears when it finishes, and the last result remains shown here. Export uses the standard iOS share sheet only after you choose it. The file records class names, layout geometry, and target/action selector names, but no captions, account data, or images. No automatic upload or sync.";
     return @"Inbox and profile wallpapers are independent local display customizations. Removing either image restores that area to TikTok's normal appearance.";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -521,7 +535,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     } else if (indexPath.section==4) {
         if (indexPath.row==0) {
             cell.textLabel.text=@"Capture hierarchy in 10 seconds";
-            cell.detailTextLabel.text=PTLayoutCapturePending ? @"Capture already scheduled" : @"Tap, then return to the screen you want to inspect";
+            cell.detailTextLabel.text=PTLayoutCapturePending ? @"Capture already scheduled" : (PTLayoutCaptureStatus() ?: @"Tap, then return to the screen you want to inspect");
         } else if (indexPath.row==1) {
             cell.textLabel.text=@"View saved local diagnostics";
             cell.detailTextLabel.text=@"Read the saved file without uploading or syncing it";
@@ -559,16 +573,16 @@ static void PTRefreshInboxWallpaperViews(void) {
         NSError *error=nil;
         BOOL saved=PTCaptureLocalLayoutDiagnostics(&error);
         PTLayoutCapturePending=NO;
+        [NSUserDefaults.standardUserDefaults setBool:saved forKey:PTLayoutCaptureSavedKey];
+        [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:PTLayoutCaptureDateKey];
+        if (error.localizedDescription.length) [NSUserDefaults.standardUserDefaults setObject:error.localizedDescription forKey:PTLayoutCaptureErrorKey];
+        else [NSUserDefaults.standardUserDefaults removeObjectForKey:PTLayoutCaptureErrorKey];
         if (weakSelf.isViewLoaded && weakSelf.view.window) {
             [weakSelf.tableView reloadData];
-            if (!weakSelf.presentedViewController) {
-                UIAlertController *result=[UIAlertController alertControllerWithTitle:saved ? @"Local diagnostics saved" : @"Capture unavailable" message:saved ? @"Use View saved local diagnostics to read the file. No upload or sync was performed." : error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
-                [result addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-                [weakSelf presentViewController:result animated:YES completion:nil];
-            }
         }
+        PTPresentDiagnosticsResult(saved,error);
     });
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Capture in 10 seconds" message:@"Dismiss this message, close settings, and open the FYP or other screen you want to inspect. The capture runs once and does not move controls. Return here afterward to view the locally saved file. Keep TikTok in the foreground." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Capture scheduled" message:@"Tap OK, close Settings, and open the FYP or other screen you want to inspect. A result alert will appear when the one-shot capture finishes. Keep TikTok in the foreground." preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -584,7 +598,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     textView.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
     textView.backgroundColor=UIColor.systemBackgroundColor;
     textView.textColor=UIColor.labelColor;
-    textView.text=text ?: error.localizedDescription ?: @"No capture saved yet.";
+    textView.text=text ?: error.localizedDescription ?: PTLayoutCaptureStatus() ?: @"No capture saved yet.";
     viewer.view=textView;
     [self.navigationController pushViewController:viewer animated:YES];
 }
@@ -963,6 +977,22 @@ static UIViewController *PTTop(void) {
         break;
     }
     return controller;
+}
+static void PTPresentDiagnosticsResult(BOOL saved, NSError *error) {
+    dispatch_async(dispatch_get_main_queue(),^{
+        UIViewController *presenter=PTTop();
+        if ([presenter isKindOfClass:UIAlertController.class]) presenter=presenter.presentingViewController;
+        if (!presenter || !presenter.view.window) return;
+        if (presenter.presentedViewController && [presenter.presentedViewController isKindOfClass:UIAlertController.class]) {
+            [presenter.presentedViewController dismissViewControllerAnimated:YES completion:^{ PTPresentDiagnosticsResult(saved,error); }];
+            return;
+        }
+        UIAlertController *result=[UIAlertController alertControllerWithTitle:saved ? @"Local diagnostics saved" : @"Capture unavailable"
+            message:saved ? @"The one-shot hierarchy capture was saved locally. Use View saved local diagnostics or Export saved diagnostics." : (error.localizedDescription ?: @"The one-shot capture failed before it could be saved.")
+            preferredStyle:UIAlertControllerStyleAlert];
+        [result addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [presenter presentViewController:result animated:YES completion:nil];
+    });
 }
 static char PTFYPBaseTransformKey;
 static char PTFYPBaseFrameKey;
