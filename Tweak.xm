@@ -711,15 +711,6 @@ static NSIndexPath *PTSettingsOriginalIndexPath(NSIndexPath *indexPath, NSIntege
     if (!indexPath || indexPath.section==insertedBeforeSection) return nil;
     return [NSIndexPath indexPathForRow:indexPath.row inSection:PTSettingsOriginalSectionForProxySection(indexPath.section,insertedBeforeSection)];
 }
-static UIView *PTSettingsFindText(UIView *view, NSString *text) {
-    if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text isEqualToString:text]) return view;
-    for (UIView *subview in view.subviews) {
-        UIView *found=PTSettingsFindText(subview,text);
-        if (found) return found;
-    }
-    return nil;
-}
 static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
     if (recognizer.state==UIGestureRecognizerStateRecognized) [PTManager.shared openSettings];
 }
