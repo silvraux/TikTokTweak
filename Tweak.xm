@@ -124,6 +124,8 @@ static char PTInboxWallpaperViewKey;
 static char PTInboxWallpaperPathKey;
 static char PTInboxWallpaperHostKey;
 static char PTInboxOriginalSurfaceColorKey;
+static char PTInboxOriginalBackgroundConfigurationKey;
+static char PTInboxOriginalEffectKey;
 static char PTInboxWallpaperButtonKey;
 static char PTProfileWallpaperViewKey;
 static char PTProfileWallpaperPathKey;
@@ -133,7 +135,7 @@ static char PTWallpaperPickerProfileKey;
 static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
     if (!view) return;
     BOOL preserve=[view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class] ||
-        [view isKindOfClass:UIImageView.class] || [view isKindOfClass:UIVisualEffectView.class];
+        [view isKindOfClass:UIImageView.class];
     BOOL surface=[view isKindOfClass:UIScrollView.class] || [view isKindOfClass:UITableViewCell.class] ||
         [view isKindOfClass:UICollectionViewCell.class] || !preserve;
     if (surface) {
@@ -144,6 +146,30 @@ static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
         } else if (saved) {
             view.backgroundColor=(saved==NSNull.null) ? nil : saved;
             objc_setAssociatedObject(view,&PTInboxOriginalSurfaceColorKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    if ([view isKindOfClass:UITableViewCell.class]) {
+        UITableViewCell *cell=(UITableViewCell *)view;
+        id savedConfiguration=objc_getAssociatedObject(cell,&PTInboxOriginalBackgroundConfigurationKey);
+        if (clear) {
+            if (!savedConfiguration) objc_setAssociatedObject(cell,&PTInboxOriginalBackgroundConfigurationKey,
+                cell.backgroundConfiguration ?: NSNull.null,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            cell.backgroundConfiguration=nil;
+        } else if (savedConfiguration) {
+            cell.backgroundConfiguration=(savedConfiguration==NSNull.null) ? nil : savedConfiguration;
+            objc_setAssociatedObject(cell,&PTInboxOriginalBackgroundConfigurationKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    if ([view isKindOfClass:UIVisualEffectView.class]) {
+        UIVisualEffectView *effectView=(UIVisualEffectView *)view;
+        id savedEffect=objc_getAssociatedObject(effectView,&PTInboxOriginalEffectKey);
+        if (clear) {
+            if (!savedEffect) objc_setAssociatedObject(effectView,&PTInboxOriginalEffectKey,
+                effectView.effect ?: NSNull.null,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            effectView.effect=nil;
+        } else if (savedEffect) {
+            effectView.effect=(savedEffect==NSNull.null) ? nil : savedEffect;
+            objc_setAssociatedObject(effectView,&PTInboxOriginalEffectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     for (UIView *subview in view.subviews) PTSetScrollSurfaces(subview,clear);
@@ -596,9 +622,11 @@ static void PTInstallProfileWallpaperButton(UIViewController *controller) {
     if (button.superview!=root) [root addSubview:button];
     CGFloat size=36;
     CGRect bannerFrame=[banner convertRect:banner.bounds toView:root];
-    CGFloat rightEdge=CGRectGetMinX(root.bounds)+CGRectGetWidth(root.bounds)-root.safeAreaInsets.right-12;
-    CGFloat x=MAX(CGRectGetMinX(root.bounds)+12,MIN(rightEdge-size,CGRectGetMaxX(bannerFrame)-size-12));
-    CGFloat y=MAX(root.safeAreaInsets.top+8,CGRectGetMinY(bannerFrame)+8);
+    CGFloat leftEdge=CGRectGetMinX(root.bounds)+root.safeAreaInsets.left+12;
+    CGFloat x=MAX(leftEdge,MIN(CGRectGetMaxX(root.bounds)-root.safeAreaInsets.right-size-12,
+        CGRectGetMinX(bannerFrame)+12));
+    CGFloat y=MIN(CGRectGetMaxY(bannerFrame)-size-12,CGRectGetMaxY(root.bounds)-root.safeAreaInsets.bottom-size-12);
+    y=MAX(root.safeAreaInsets.top+8,y);
     CGRect frame=CGRectMake(x,y,size,size);
     if (!CGRectEqualToRect(button.frame,frame)) button.frame=frame;
     button.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleBottomMargin;
