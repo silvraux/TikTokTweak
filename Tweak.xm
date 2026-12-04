@@ -12,17 +12,17 @@ static NSString * const PTProfileWallpaperOpacityKey = @"pt_profile_wallpaper_op
 static NSString * const PTLayoutCaptureSavedKey = @"pt_layout_capture_saved";
 static NSString * const PTLayoutCaptureDateKey = @"pt_layout_capture_date";
 static NSString * const PTLayoutCaptureErrorKey = @"pt_layout_capture_error";
-static NSString * const PTFYPLayoutEnabledKey = @"pt_fyp_layout_enabled";
+static NSString * const PTFYPTextHiddenKey = @"pt_fyp_text_hidden";
 static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
 static NSString * const PTWelcomeShownKey = @"pt_firetok_welcome_shown";
 static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
 static void PTSetGateEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTGatePreferenceKey]; }
-static BOOL PTFYPLayoutEnabled(void) {
-    NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:PTFYPLayoutEnabledKey];
+static BOOL PTFYPTextHidden(void) {
+    NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:PTFYPTextHiddenKey];
     return value ? value.boolValue : YES;
 }
-static void PTSetFYPLayoutEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTFYPLayoutEnabledKey]; }
+static void PTSetFYPTextHidden(BOOL hidden) { [NSUserDefaults.standardUserDefaults setBool:hidden forKey:PTFYPTextHiddenKey]; }
 static NSString *PTInboxWallpaperPath(void) {
     NSURL *directory=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     return directory ? [directory URLByAppendingPathComponent:PTInboxWallpaperFilename].path : nil;
@@ -886,12 +886,12 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     BOOL destructive=NO;
     if (indexPath.section==0) {
         if (indexPath.row==0) {
-            cell.textLabel.text=@"FYP Layout";
-            cell.detailTextLabel.text=@"Customize the local FYP layout";
-            UISwitch *toggle=[UISwitch new]; toggle.on=PTFYPLayoutEnabled(); toggle.enabled=PTIsTargetTikTokBuild();
+            cell.textLabel.text=@"Hide FYP captions and search";
+            cell.detailTextLabel.text=@"Hide these controls locally without changing the native layout";
+            UISwitch *toggle=[UISwitch new]; toggle.on=PTFYPTextHidden(); toggle.enabled=PTIsTargetTikTokBuild();
             [toggle addTarget:self action:@selector(fypLayoutChanged:) forControlEvents:UIControlEventValueChanged]; cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
         } else if (indexPath.row==1) {
-            cell.textLabel.text=@"Apply FYP Layout"; cell.detailTextLabel.text=@"Apply the local layout to the visible FYP"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+            cell.textLabel.text=@"Refresh FYP text visibility"; cell.detailTextLabel.text=@"Update the visible For You video now"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         } else if (indexPath.row==2) {
             cell.textLabel.text=PTProfileWallpaperEnabled() ? @"Profile Wallpaper" : @"Profile Wallpaper"; cell.detailTextLabel.text=@"Choose or remove the profile wallpaper"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         } else if (indexPath.row==3) {
@@ -940,10 +940,10 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     else if (indexPath.section==2 && indexPath.row==1) [self captureLayoutDiagnostics];
     else if (indexPath.section==2 && indexPath.row==2) [self exportLayoutDiagnostics];
 }
-- (void)fypLayoutChanged:(UISwitch *)sender { PTSetFYPLayoutEnabled(sender.on); [self.tableView reloadData]; if (sender.on) [self applyFYPLayoutNow]; }
+- (void)fypLayoutChanged:(UISwitch *)sender { PTSetFYPTextHidden(sender.on); [self.tableView reloadData]; [self applyFYPLayoutNow]; }
 - (void)applyFYPLayoutNow {
-    if (!PTFYPLayoutEnabled()) return; NSUInteger applied=PTApplyFYPLayoutToVisibleRoots();
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:(applied ? @"FYP layout applied" : @"FYP containers not found") message:(applied ? [NSString stringWithFormat:@"Applied to %lu verified live FYP container%@.",(unsigned long)applied,applied==1 ? @"" : @"s"] : @"Open the For You feed, wait for a video to settle, and try again.") preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:alert animated:YES completion:nil];
+    NSUInteger applied=PTApplyFYPLayoutToVisibleRoots();
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:(applied ? @"FYP text visibility updated" : @"FYP containers not found") message:(applied ? [NSString stringWithFormat:@"Updated %lu verified live FYP container%@ without changing TikTok's native layout.",(unsigned long)applied,applied==1 ? @"" : @"s"] : @"Open the For You feed, wait for a video to settle, and try again.") preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)captureLayoutDiagnostics {
     if (PTLayoutCapturePending) return; PTLayoutCapturePending=YES; [self.tableView reloadData]; __weak typeof(self) weakSelf=self;
@@ -1181,9 +1181,6 @@ static void PTPresentDiagnosticsResult(BOOL saved, NSError *error) {
         [presenter presentViewController:result animated:YES completion:nil];
     });
 }
-static char PTFYPBaseTransformKey;
-static char PTFYPBaseFrameKey;
-static char PTFYPLayoutRootKey;
 static char PTFYPBurstScheduledKey;
 static BOOL PTViewHasExactClass(UIView *view, NSString *className) {
     if (!view) return NO;
@@ -1215,14 +1212,8 @@ static BOOL PTIsFYPInteractionStack(UIView *view) {
     return [className isEqualToString:@"TTKFeedInteractionStackView"] ||
         [className isEqualToString:@"TTKFeedRightInteractionStackView"];
 }
-static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTransform baseTransform, CGPoint targetOrigin) {
-    if (!group) return;
-    CGFloat dx=targetOrigin.x-CGRectGetMinX(baseFrame);
-    CGFloat dy=targetOrigin.y-CGRectGetMinY(baseFrame);
-    group.transform=CGAffineTransformTranslate(baseTransform,dx,dy);
-}
 static UIView *PTFindFYPSearchLabel(UIView *view) {
-    if (!view || view.hidden || view.alpha<.05) return nil;
+    if (!view || view.alpha<.05) return nil;
     if ([view isKindOfClass:UILabel.class]) {
         NSString *text=((UILabel *)view).text.lowercaseString ?: @"";
         if ([text hasPrefix:@"search"] && [text containsString:@"·"]) return view;
@@ -1242,68 +1233,26 @@ static UIView *PTFindFYPSearchContainer(UIView *label, UIView *root) {
     }
     return best;
 }
-static CGRect PTPositionFYPSearchView(UIView *root) {
-    UIView *scope=root;
-    UIView *label=PTFindFYPSearchLabel(scope);
-    for (NSInteger level=0; !label && level<3 && scope.superview; level++) {
-        scope=scope.superview;
-        label=PTFindFYPSearchLabel(scope);
-    }
-    if (!label) return CGRectNull;
-    UIView *search=PTFindFYPSearchContainer(label,scope);
-    if (!search.superview) return CGRectNull;
-    CGRect current=[search convertRect:search.bounds toView:root];
-    CGFloat height=MIN(60,MAX(44,CGRectGetHeight(current)));
-    CGRect target=CGRectMake(16,CGRectGetMaxY(root.bounds)-height-12,MAX(0,CGRectGetWidth(root.bounds)-32),height);
-    search.frame=[root convertRect:target toView:search.superview];
-    search.layer.cornerRadius=height*.5;
-    search.clipsToBounds=YES;
-    return [search convertRect:search.bounds toView:root];
-}
 static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
-    if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled() || !interactionRoot || !interactionRoot.window) return NO;
+    if (!PTIsTargetTikTokBuild() || !interactionRoot || !interactionRoot.window) return NO;
     UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
-    // Apply to the same verified interaction-root structure in organic FYP and ads.
-    // The exact root/main/stack markers are the scope gate; no coordinate or ad-name heuristic is used.
     if (!main) return NO;
-    UIView *actions=nil, *creatorAndCaption=nil;
+    UIView *creatorAndCaption=nil;
     NSMutableArray *pending=[NSMutableArray arrayWithObject:main];
     while (pending.count) {
         UIView *candidate=pending.lastObject;
         [pending removeLastObject];
-        // TikTok 47.6.0 uses the generic stack for creator/caption and a distinct
-        // TTKFeedRightInteractionStackView for the live action controls.
         if (PTIsFYPInteractionStack(candidate)) {
-            if (PTViewHasExactClass(candidate,@"TTKRightInteractionAreaBackgroundView")) actions=candidate;
             if (PTViewHasExactClass(candidate,@"AWEPlayInteractionAuthorView") && PTViewHasExactClass(candidate,@"AWEPlayInteractionDescriptionLabel")) creatorAndCaption=candidate;
         }
         [pending addObjectsFromArray:candidate.subviews];
     }
-    if (!actions || !creatorAndCaption || actions==creatorAndCaption) return NO;
-    if (!objc_getAssociatedObject(actions,&PTFYPBaseTransformKey)) {
-        objc_setAssociatedObject(actions,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:actions.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(actions,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:actions.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (!objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey)) {
-        objc_setAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:creatorAndCaption.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(creatorAndCaption,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:creatorAndCaption.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    CGRect rootBounds=interactionRoot.bounds;
-    CGRect actionFrame=[objc_getAssociatedObject(actions,&PTFYPBaseFrameKey) CGRectValue];
-    CGRect captionFrame=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseFrameKey) CGRectValue];
-    CGAffineTransform actionBase=[objc_getAssociatedObject(actions,&PTFYPBaseTransformKey) CGAffineTransformValue];
-    CGAffineTransform captionBase=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey) CGAffineTransformValue];
-    CGFloat leftX=MAX(8,CGRectGetMinX(rootBounds)+12);
-    CGFloat actionY=MIN(MAX(CGRectGetMinY(actionFrame),CGRectGetMinY(rootBounds)+150),CGRectGetMaxY(rootBounds)-CGRectGetHeight(actionFrame)-12);
-    CGRect searchFrame=PTPositionFYPSearchView(interactionRoot);
-    CGFloat searchTop=CGRectIsNull(searchFrame) ? CGRectGetMaxY(rootBounds)-72 : CGRectGetMinY(searchFrame);
-    CGFloat captionX=leftX+CGRectGetWidth(actionFrame)+16;
-    CGFloat captionY=MIN(CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12,searchTop-CGRectGetHeight(captionFrame)-16);
-    captionY=MAX(CGRectGetMinY(rootBounds)+150,captionY);
-    PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
-    PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(captionX,captionY));
-    objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return YES;
+    UIView *searchLabel=PTFindFYPSearchLabel(interactionRoot);
+    UIView *search=searchLabel ? PTFindFYPSearchContainer(searchLabel,interactionRoot) : nil;
+    BOOL hidden=PTFYPTextHidden();
+    creatorAndCaption.hidden=hidden;
+    search.hidden=hidden;
+    return creatorAndCaption || search;
 }
 static void PTApplyFYPLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window) return;
@@ -1311,7 +1260,7 @@ static void PTApplyFYPLayout(UIViewController *controller) {
     PTApplyFYPLayoutToInteractionRoot(PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView"));
 }
 static NSUInteger PTApplyFYPLayoutToVisibleRoots(void) {
-    if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled()) return 0;
+    if (!PTIsTargetTikTokBuild()) return 0;
     NSUInteger applied=0;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
