@@ -622,9 +622,12 @@ static void PTRefreshInboxWallpaperViews(void) {
 
 @interface PTManager : NSObject
 @property(nonatomic,strong) UIButton *settingsEntry;
+@property(nonatomic,strong) NSTimer *settingsProbeTimer;
 + (instancetype)shared;
 - (void)openSettings;
 - (void)refresh;
+- (void)startSettingsProbe;
+- (void)probeSettingsMenus;
 - (void)refreshForSettingsController:(UIViewController *)controller;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
@@ -716,7 +719,7 @@ static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
 }
 static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
     if (!view || view.hidden || view.alpha<.05) return NO;
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString isEqualToString:text.lowercaseString]) return YES;
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:text.lowercaseString]) return YES;
     for (UIView *subview in view.subviews) if (PTSettingsContainsText(subview,text)) return YES;
     return NO;
 }
@@ -884,7 +887,7 @@ static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
 
 static UITableView *PTFindSettingsTableView(UIView *view) {
     if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UITableView.class]) return (UITableView *)view;
+    if ([view isKindOfClass:UITableView.class] && PTSettingsContainsText(view,@"Settings and privacy")) return (UITableView *)view;
     for (UIView *subview in view.subviews) {
         UITableView *found=PTFindSettingsTableView(subview);
         if (found) return found;
@@ -1019,6 +1022,27 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
 
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
+- (void)startSettingsProbe {
+    if (self.settingsProbeTimer) return;
+    self.settingsProbeTimer=[NSTimer scheduledTimerWithTimeInterval:.5 target:self selector:@selector(probeSettingsMenus) userInfo:nil repeats:YES];
+}
+- (void)probeSettingsMenus {
+    if (!PTIsTargetTikTokBuild()) return;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.windowLevel!=UIWindowLevelNormal || window.hidden || !window.rootViewController) continue;
+            NSMutableArray<UIViewController *> *pending=[NSMutableArray arrayWithObject:window.rootViewController];
+            while (pending.count) {
+                UIViewController *controller=pending.lastObject;
+                [pending removeLastObject];
+                if ([self isSettingsController:controller]) [self refreshForSettingsController:controller];
+                [pending addObjectsFromArray:controller.childViewControllers];
+                if (controller.presentedViewController) [pending addObject:controller.presentedViewController];
+            }
+        }
+    }
+}
 - (void)openSettings {
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
@@ -1440,6 +1464,7 @@ static void PTRefresh(void) {
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
+        [PTManager.shared startSettingsProbe];
         [PTManager.shared refresh];
         PTRefreshInboxWallpaperViews();
         PTShowWelcomeBanner();
