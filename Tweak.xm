@@ -1236,6 +1236,45 @@ static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTr
     CGFloat dy=targetOrigin.y-CGRectGetMinY(baseFrame);
     group.transform=CGAffineTransformTranslate(baseTransform,dx,dy);
 }
+static UIView *PTFindFYPSearchLabel(UIView *view) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        NSString *text=((UILabel *)view).text.lowercaseString ?: @"";
+        if ([text hasPrefix:@"search"] && [text containsString:@"·"]) return view;
+    }
+    for (UIView *subview in view.subviews) {
+        UIView *found=PTFindFYPSearchLabel(subview);
+        if (found) return found;
+    }
+    return nil;
+}
+static UIView *PTFindFYPSearchContainer(UIView *label, UIView *root) {
+    UIView *best=label;
+    CGFloat rootWidth=CGRectGetWidth(root.bounds);
+    for (UIView *candidate=label; candidate && candidate!=root; candidate=candidate.superview) {
+        CGRect frame=[candidate convertRect:candidate.bounds toView:root];
+        if (CGRectGetWidth(frame)>=rootWidth*.55 && CGRectGetHeight(frame)>=28 && CGRectGetHeight(frame)<=110) best=candidate;
+    }
+    return best;
+}
+static CGRect PTPositionFYPSearchView(UIView *root) {
+    UIView *scope=root;
+    UIView *label=PTFindFYPSearchLabel(scope);
+    for (NSInteger level=0; !label && level<3 && scope.superview; level++) {
+        scope=scope.superview;
+        label=PTFindFYPSearchLabel(scope);
+    }
+    if (!label) return CGRectNull;
+    UIView *search=PTFindFYPSearchContainer(label,scope);
+    if (!search.superview) return CGRectNull;
+    CGRect current=[search convertRect:search.bounds toView:root];
+    CGFloat height=MIN(60,MAX(44,CGRectGetHeight(current)));
+    CGRect target=CGRectMake(16,CGRectGetMaxY(root.bounds)-height-12,MAX(0,CGRectGetWidth(root.bounds)-32),height);
+    search.frame=[root convertRect:target toView:search.superview];
+    search.layer.cornerRadius=height*.5;
+    search.clipsToBounds=YES;
+    return [search convertRect:search.bounds toView:root];
+}
 static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled() || !interactionRoot || !interactionRoot.window) return NO;
     UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
@@ -1270,11 +1309,14 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     CGAffineTransform actionBase=[objc_getAssociatedObject(actions,&PTFYPBaseTransformKey) CGAffineTransformValue];
     CGAffineTransform captionBase=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey) CGAffineTransformValue];
     CGFloat leftX=MAX(8,CGRectGetMinX(rootBounds)+12);
-    CGFloat rightX=MAX(leftX+CGRectGetWidth(actionFrame)+12,CGRectGetMaxX(rootBounds)-CGRectGetWidth(captionFrame)-12);
     CGFloat actionY=MIN(MAX(CGRectGetMinY(actionFrame),CGRectGetMinY(rootBounds)+150),CGRectGetMaxY(rootBounds)-CGRectGetHeight(actionFrame)-12);
-    CGFloat captionY=MIN(MAX(CGRectGetMinY(captionFrame),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12);
+    CGRect searchFrame=PTPositionFYPSearchView(interactionRoot);
+    CGFloat searchTop=CGRectIsNull(searchFrame) ? CGRectGetMaxY(rootBounds)-72 : CGRectGetMinY(searchFrame);
+    CGFloat captionX=leftX+CGRectGetWidth(actionFrame)+16;
+    CGFloat captionY=MIN(CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12,searchTop-CGRectGetHeight(captionFrame)-16);
+    captionY=MAX(CGRectGetMinY(rootBounds)+150,captionY);
     PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
-    PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
+    PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(captionX,captionY));
     objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return YES;
 }
