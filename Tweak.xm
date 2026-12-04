@@ -77,6 +77,7 @@ static void PTApplyProfileHeaderLayout(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
+static void PTInstallLiquidGlassTabBarHook(void);
 
 static void PTShowWelcomeBanner(void) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:PTWelcomeShownKey]) return;
@@ -240,6 +241,7 @@ static char PTProfileHeaderIdentityTransformKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
+static IMP PTOriginalLiquidGlassTabBarLayout=NULL;
 static IMP PTOriginalLikeSetSelected=NULL;
 static IMP PTOriginalLikeSendActions=NULL;
 static IMP PTOriginalLikeTouchesEnded=NULL;
@@ -643,6 +645,26 @@ static void PTRefreshInboxWallpaperViews(void) {
             for (UIWindow *window in ((UIWindowScene *)scene).windows) if (window.rootViewController) PTVisitControllers(window.rootViewController);
         }
     });
+}
+
+static void PTLiquidGlassTabBarLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalLiquidGlassTabBarLayout) ((void(*)(id,SEL))PTOriginalLiquidGlassTabBarLayout)(self,_cmd);
+    PTApplyLiquidGlassTabBar((UIView *)self);
+}
+static void PTInstallLiquidGlassTabBarHook(void) {
+    if (!PTIsTargetTikTokBuild() || PTOriginalLiquidGlassTabBarLayout) return;
+    Class cls=objc_getClass("TTKTabBar");
+    if (!cls) return;
+    SEL selector=@selector(layoutSubviews);
+    Method method=PTDirectMethod(cls,selector);
+    if (method && PTMethodHasSimpleSignature(method,'v')) {
+        PTOriginalLiquidGlassTabBarLayout=method_setImplementation(method,(IMP)PTLiquidGlassTabBarLayoutHook);
+    } else {
+        Method inherited=class_getInstanceMethod(cls,selector);
+        if (inherited && PTMethodHasSimpleSignature(inherited,'v') &&
+            class_addMethod(cls,selector,(IMP)PTLiquidGlassTabBarLayoutHook,method_getTypeEncoding(inherited)))
+            PTOriginalLiquidGlassTabBarLayout=method_getImplementation(inherited);
+    }
 }
 
 @interface PTProfileBackgroundSettingsController : UITableViewController <PHPickerViewControllerDelegate>
@@ -1769,6 +1791,7 @@ static void PTRefresh(void) {
         if (PTIsTargetTikTokBuild()) {
             PTInstallFYPLayoutHook();
             PTInstallLikeAnimationHook();
+            PTInstallLiquidGlassTabBarHook();
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
                 if (![scene isKindOfClass:UIWindowScene.class]) continue;
                 if (scene.activationState!=UISceneActivationStateForegroundActive) continue;
@@ -1810,6 +1833,7 @@ static void PTInstallViewDidAppearHook(void) {
         PTInstallProfileBackgroundGateHooks();
         PTInstallFYPLayoutHook();
         PTInstallLikeAnimationHook();
+        PTInstallLiquidGlassTabBarHook();
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
@@ -1818,6 +1842,7 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallProfileBackgroundGateHooks();
             PTInstallFYPLayoutHook();
             PTInstallLikeAnimationHook();
+            PTInstallLiquidGlassTabBarHook();
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
             PTInstallSettingsEntryHooks();
@@ -1828,6 +1853,6 @@ static void PTInstallViewDidAppearHook(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTInstallProfileQuickControls(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallLiquidGlassTabBarHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTInstallProfileQuickControls(); PTRefresh(); });
     }
 }

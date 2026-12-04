@@ -78,6 +78,8 @@
 @property(nonatomic,strong) UIColor *nativeBackgroundColor;
 @property(nonatomic,strong) UIVisualEffect *nativeEffect;
 @property(nonatomic,assign) BOOL nativeOpaque;
+@property(nonatomic,strong) UIColor *hostBackgroundColor;
+@property(nonatomic,assign) BOOL hostOpaque;
 @property(nonatomic,assign) BOOL applying;
 @end
 @implementation PTTabBarGlassState
@@ -106,7 +108,7 @@ static void PTCollectNativeTabControls(UIView *view, NSMutableArray<UIView *> *c
     if ([view isKindOfClass:UIControl.class]) [controls addObject:view];
     for (UIView *subview in view.subviews) PTCollectNativeTabControls(subview,controls,ignore);
 }
-static BOOL PTFireTokSlotIsFree(UITabBar *bar, CGRect candidate, UIView *ignore) {
+static BOOL PTFireTokSlotIsFree(UIView *bar, CGRect candidate, UIView *ignore) {
     NSMutableArray<UIView *> *controls=[NSMutableArray array];
     PTCollectNativeTabControls(bar,controls,ignore);
     for (UIView *control in controls) {
@@ -115,7 +117,7 @@ static BOOL PTFireTokSlotIsFree(UITabBar *bar, CGRect candidate, UIView *ignore)
     }
     return YES;
 }
-static void PTRemoveFireTokTabButton(UITabBar *bar) {
+static void PTRemoveFireTokTabButton(UIView *bar) {
     for (UIView *subview in [bar.subviews copy])
         if ([subview.accessibilityIdentifier isEqualToString:@"TikTokTweakFireTokTabButton"]) [subview removeFromSuperview];
 }
@@ -131,12 +133,24 @@ static void PTRestoreLiquidGlassTabBar(UIView *bar) {
         if ([state.nativeBackground isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)state.nativeBackground).effect=state.nativeEffect;
         state.nativeBackground.opaque=state.nativeOpaque;
     }
+    if ([NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"]) {
+        bar.backgroundColor=state.hostBackgroundColor;
+        bar.opaque=state.hostOpaque;
+    }
     objc_setAssociatedObject(bar,&PTTabBarGlassStateKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     state.applying=NO;
 }
-static void PTApplyLiquidGlassTabBar(UITabBar *bar) {
+static BOOL PTIsVerifiedFiveItemTabHost(UIView *bar) {
+    if (!bar) return NO;
+    if ([bar isKindOfClass:UITabBar.class]) return ((UITabBar *)bar).items.count==5;
+    if (![NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"]) return NO;
+    NSMutableArray<UIView *> *controls=[NSMutableArray array];
+    PTCollectNativeTabControls(bar,controls,nil);
+    return controls.count==5;
+}
+static void PTApplyLiquidGlassTabBar(UIView *bar) {
     if (!NSThread.isMainThread || !PTIsTargetTikTokBuild()) return;
-    if (![bar isKindOfClass:UITabBar.class] || bar.items.count!=5 || !bar.window || bar.hidden || bar.alpha<.01) return;
+    if (!PTIsVerifiedFiveItemTabHost(bar) || !bar.window || bar.hidden || bar.alpha<.01) return;
     if (UIAccessibilityIsReduceTransparencyEnabled()) { PTRestoreLiquidGlassTabBar(bar); return; }
     CGFloat width=CGRectGetWidth(bar.bounds), height=CGRectGetHeight(bar.bounds);
     CGFloat activeHeight=height-MAX(0,bar.safeAreaInsets.bottom);
@@ -151,6 +165,8 @@ static void PTApplyLiquidGlassTabBar(UITabBar *bar) {
         state.nativeBackgroundColor=background.backgroundColor;
         state.nativeOpaque=background.opaque;
         if ([background isKindOfClass:UIVisualEffectView.class]) state.nativeEffect=((UIVisualEffectView *)background).effect;
+        state.hostBackgroundColor=bar.backgroundColor;
+        state.hostOpaque=bar.opaque;
         objc_setAssociatedObject(bar,&PTTabBarGlassStateKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     state.applying=YES;
@@ -158,6 +174,10 @@ static void PTApplyLiquidGlassTabBar(UITabBar *bar) {
         state.nativeBackground.backgroundColor=UIColor.clearColor;
         state.nativeBackground.opaque=NO;
         if ([state.nativeBackground isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)state.nativeBackground).effect=nil;
+    }
+    if ([NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"]) {
+        bar.backgroundColor=UIColor.clearColor;
+        bar.opaque=NO;
     }
     CGFloat capsuleHeight=MIN(56,MAX(48,activeHeight-4));
     CGRect frame=CGRectMake(12,(activeHeight-capsuleHeight)*.5,width-24,capsuleHeight);
@@ -173,7 +193,7 @@ static void PTApplyLiquidGlassTabBar(UITabBar *bar) {
     PTRemoveFireTokTabButton(bar);
     CGFloat buttonSize=58;
     CGRect fireTokFrame=CGRectMake(width-buttonSize-10,(activeHeight-buttonSize)*.5,buttonSize,buttonSize);
-    if (PTFireTokSlotIsFree(bar,fireTokFrame,state.backdrop)) {
+    if ([bar isKindOfClass:UITabBar.class] && PTFireTokSlotIsFree(bar,fireTokFrame,state.backdrop)) {
         state.fireTokButton=[PTFireTokTabButton new];
         state.fireTokButton.frame=fireTokFrame;
         [bar addSubview:state.fireTokButton];
@@ -192,6 +212,10 @@ static void PTApplyLiquidGlassTabBarsForController(UIViewController *controller,
         // The controller-owned bar and its five public native items are the
         // only verified target. Unknown/custom containers remain unchanged.
         if (bar.items.count==5) PTApplyLiquidGlassTabBar(bar);
+    }
+    if ([NSStringFromClass(controller.class) isEqualToString:@"TTKTabBarController_hmd_subfix_"] && controller.isViewLoaded) {
+        UIView *bar=PTFindExactView(controller.view,@"TTKTabBar");
+        if (bar) PTApplyLiquidGlassTabBar(bar);
     }
     for (UIViewController *child in controller.childViewControllers) PTApplyLiquidGlassTabBarsForController(child,visited);
     PTApplyLiquidGlassTabBarsForController(controller.presentedViewController,visited);
