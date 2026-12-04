@@ -232,15 +232,18 @@ static void PTRestoreLiquidGlassTabBar(UIView *bar) {
 }
 static BOOL PTIsVerifiedFiveItemTabHost(UIView *bar) {
     if (!bar) return NO;
-    if ([bar isKindOfClass:UITabBar.class]) return ((UITabBar *)bar).items.count==5;
     Class ttkTabBarClass=objc_getClass("TTKTabBar");
-    if (!ttkTabBarClass || ![bar isKindOfClass:ttkTabBarClass]) return NO;
-    NSMutableArray<UIView *> *controls=[NSMutableArray array];
-    PTCollectNativeTabControls(bar,controls,nil);
-    // TikTok may add hidden/auxiliary UIControls to this host. The exact
-    // TTKTabBar class plus five visible native controls is the verified gate;
-    // no control is moved, replaced, or used for hit testing.
-    return controls.count>=5;
+    // TTKTabBar subclasses UITabBar, but its center Create control is not a
+    // UITabBarItem. Check the verified custom host before the public branch.
+    if (ttkTabBarClass && [bar isKindOfClass:ttkTabBarClass]) {
+        NSMutableArray<UIView *> *controls=[NSMutableArray array];
+        PTCollectNativeTabControls(bar,controls,nil);
+        // The exact TTKTabBar class plus five visible native controls is the
+        // verified gate; no control is moved, replaced, or used for hit testing.
+        return controls.count>=5;
+    }
+    if ([bar isKindOfClass:UITabBar.class]) return ((UITabBar *)bar).items.count==5;
+    return NO;
 }
 static void PTApplyLiquidGlassTabBar(UIView *bar) {
     if (!NSThread.isMainThread || !PTIsTargetTikTokBuild()) return;
