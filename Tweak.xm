@@ -967,6 +967,7 @@ static UIViewController *PTTop(void) {
 static char PTFYPBaseTransformKey;
 static char PTFYPBaseFrameKey;
 static char PTFYPLayoutRootKey;
+static char PTFYPBurstScheduledKey;
 static BOOL PTViewHasExactClass(UIView *view, NSString *className) {
     if (!view) return NO;
     if ([NSStringFromClass(view.class) isEqualToString:className]) return YES;
@@ -1063,20 +1064,43 @@ static void PTForceTikTokDarkMode(void) {
     }
 }
 static IMP PTOriginalFYPInteractionLayout=NULL;
+static IMP PTOriginalFYPInteractionMainLayout=NULL;
 static IMP PTOriginalFYPInteractionStackLayout=NULL;
+static void PTScheduleFYPLayoutBurst(UIView *root) {
+    if (!root || [objc_getAssociatedObject(root,&PTFYPBurstScheduledKey) boolValue]) return;
+    objc_setAssociatedObject(root,&PTFYPBurstScheduledKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakRoot=root;
+    NSArray<NSNumber *> *delays=@[@0.016,@0.050,@0.120,@0.250];
+    for (NSUInteger index=0; index<delays.count; index++) {
+        NSTimeInterval delay=delays[index].doubleValue;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            UIView *scheduledRoot=weakRoot;
+            if (scheduledRoot) {
+                PTApplyFYPLayoutToInteractionRoot(scheduledRoot);
+                if (index==delays.count-1) objc_setAssociatedObject(scheduledRoot,&PTFYPBurstScheduledKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        });
+    }
+}
 static void PTFYPInteractionLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionLayout)(self,_cmd);
     UIView *root=(UIView *)self;
     PTApplyFYPLayoutToInteractionRoot(root);
-    // TikTok performs additional nested stack/constraint layout after the root pass.
-    dispatch_async(dispatch_get_main_queue(),^{ PTApplyFYPLayoutToInteractionRoot(root); });
+    PTScheduleFYPLayoutBurst(root);
+}
+static void PTFYPInteractionMainLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalFYPInteractionMainLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionMainLayout)(self,_cmd);
+    UIView *root=PTFYPInteractionRootAncestor((UIView *)self);
+    if (!root) return;
+    PTApplyFYPLayoutToInteractionRoot(root);
+    PTScheduleFYPLayoutBurst(root);
 }
 static void PTFYPInteractionStackLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionStackLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionStackLayout)(self,_cmd);
     UIView *root=PTFYPInteractionRootAncestor((UIView *)self);
     if (!root) return;
     PTApplyFYPLayoutToInteractionRoot(root);
-    dispatch_async(dispatch_get_main_queue(),^{ PTApplyFYPLayoutToInteractionRoot(root); });
+    PTScheduleFYPLayoutBurst(root);
 }
 static void PTInstallFYPLayoutHook(void) {
     if (!PTIsTargetTikTokBuild()) return;
@@ -1099,6 +1123,16 @@ static void PTInstallFYPLayoutHook(void) {
             Method inherited=class_getInstanceMethod(cls,selector);
             if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionStackLayoutHook,method_getTypeEncoding(inherited)))
                 PTOriginalFYPInteractionStackLayout=method_getImplementation(inherited);
+        }
+    }
+    if (!PTOriginalFYPInteractionMainLayout) {
+        Class cls=objc_getClass("TTKFeedInteractionMainView");
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) PTOriginalFYPInteractionMainLayout=method_setImplementation(method,(IMP)PTFYPInteractionMainLayoutHook);
+        else {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionMainLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalFYPInteractionMainLayout=method_getImplementation(inherited);
         }
     }
 }
