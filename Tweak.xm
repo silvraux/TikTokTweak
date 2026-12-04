@@ -979,6 +979,15 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
+- (instancetype)init {
+    if ((self=[super init])) {
+        __weak typeof(self) weakSelf=self;
+        [[NSNotificationCenter defaultCenter] addObserverForName:@"TikTokTweakFireTokTabTapped" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){
+            [weakSelf openSettings];
+        }];
+    }
+    return self;
+}
 - (void)startSettingsProbe {
     if (self.settingsProbeTimer) return;
     self.settingsProbeTimer=[NSTimer scheduledTimerWithTimeInterval:.5 target:self selector:@selector(probeSettingsMenus) userInfo:nil repeats:YES];

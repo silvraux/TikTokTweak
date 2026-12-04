@@ -8,6 +8,34 @@
 - (void)updateDarkMaterial:(BOOL)dark;
 @end
 
+@interface PTFireTokTabButton : UIButton
+@end
+
+@implementation PTFireTokTabButton
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self=[super initWithFrame:frame])) {
+        self.accessibilityIdentifier=@"TikTokTweakFireTokTabButton";
+        self.accessibilityLabel=@"FireTok local settings";
+        self.accessibilityTraits=UIAccessibilityTraitButton;
+        self.layer.cornerCurve=kCACornerCurveContinuous;
+        self.layer.cornerRadius=18;
+        self.layer.borderWidth=.7;
+        self.layer.borderColor=[UIColor colorWithRed:1 green:.55 blue:.70 alpha:.72].CGColor;
+        self.backgroundColor=[UIColor colorWithRed:.86 green:.02 blue:.25 alpha:.90];
+        [self setTitle:@"✦\nFireTok" forState:UIControlStateNormal];
+        self.titleLabel.numberOfLines=2;
+        self.titleLabel.textAlignment=NSTextAlignmentCenter;
+        self.titleLabel.font=[UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+        [self setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        [self addTarget:self action:@selector(pt_fireTokTapped:) forControlEvents:UIControlEventTouchUpInside];
+    }
+    return self;
+}
+- (void)pt_fireTokTapped:(__unused id)sender {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"TikTokTweakFireTokTabTapped" object:nil];
+}
+@end
+
 @implementation PTGlassBackdropView
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self=[super initWithFrame:frame])) {
@@ -45,6 +73,7 @@
 
 @interface PTTabBarGlassState : NSObject
 @property(nonatomic,strong) PTGlassBackdropView *backdrop;
+@property(nonatomic,strong) PTFireTokTabButton *fireTokButton;
 @property(nonatomic,weak) UIView *nativeBackground;
 @property(nonatomic,strong) UIColor *nativeBackgroundColor;
 @property(nonatomic,strong) UIVisualEffect *nativeEffect;
@@ -72,11 +101,31 @@ static BOOL PTGlassNeedsDarkMaterial(UIView *bar) {
     if ([color getRed:&r green:&g blue:&b alpha:&a] && a>.05) return .2126*r+.7152*g+.0722*b>.60;
     return YES;
 }
+static void PTCollectNativeTabControls(UIView *view, NSMutableArray<UIView *> *controls, UIView *ignore) {
+    if (!view || view==ignore || view.hidden || view.alpha<.01) return;
+    if ([view isKindOfClass:UIControl.class]) [controls addObject:view];
+    for (UIView *subview in view.subviews) PTCollectNativeTabControls(subview,controls,ignore);
+}
+static BOOL PTFireTokSlotIsFree(UITabBar *bar, CGRect candidate, UIView *ignore) {
+    NSMutableArray<UIView *> *controls=[NSMutableArray array];
+    PTCollectNativeTabControls(bar,controls,ignore);
+    for (UIView *control in controls) {
+        CGRect frame=[bar convertRect:control.bounds fromView:control];
+        if (CGRectIntersectsRect(CGRectInset(candidate,-3,-3),frame)) return NO;
+    }
+    return YES;
+}
+static void PTRemoveFireTokTabButton(UITabBar *bar) {
+    for (UIView *subview in [bar.subviews copy])
+        if ([subview.accessibilityIdentifier isEqualToString:@"TikTokTweakFireTokTabButton"]) [subview removeFromSuperview];
+}
 static void PTRestoreLiquidGlassTabBar(UIView *bar) {
     PTTabBarGlassState *state=objc_getAssociatedObject(bar,&PTTabBarGlassStateKey);
     if (!state || state.applying) return;
     state.applying=YES;
     [state.backdrop removeFromSuperview];
+    [state.fireTokButton removeFromSuperview];
+    PTRemoveFireTokTabButton((UITabBar *)bar);
     if (state.nativeBackground) {
         state.nativeBackground.backgroundColor=state.nativeBackgroundColor;
         if ([state.nativeBackground isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)state.nativeBackground).effect=state.nativeEffect;
@@ -120,6 +169,16 @@ static void PTApplyLiquidGlassTabBar(UITabBar *bar) {
     else if ([bar.subviews indexOfObject:state.backdrop]!=0) [bar insertSubview:state.backdrop atIndex:0];
     for (UIView *subview in [bar.subviews copy]) {
         if (subview!=state.backdrop && [subview.accessibilityIdentifier isEqualToString:@"TikTokTweakLiquidGlassTabBar"]) [subview removeFromSuperview];
+    }
+    PTRemoveFireTokTabButton(bar);
+    CGFloat buttonSize=58;
+    CGRect fireTokFrame=CGRectMake(width-buttonSize-10,(activeHeight-buttonSize)*.5,buttonSize,buttonSize);
+    if (PTFireTokSlotIsFree(bar,fireTokFrame,state.backdrop)) {
+        state.fireTokButton=[PTFireTokTabButton new];
+        state.fireTokButton.frame=fireTokFrame;
+        [bar addSubview:state.fireTokButton];
+    } else {
+        state.fireTokButton=nil;
     }
     [state.backdrop setNeedsLayout];
     state.applying=NO;
