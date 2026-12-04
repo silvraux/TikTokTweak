@@ -16,6 +16,7 @@ static NSString * const PTFYPLayoutEnabledKey = @"pt_fyp_layout_enabled";
 static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
 static NSString * const PTWelcomeShownKey = @"pt_firetok_welcome_shown";
+static NSString * const PTProfileHeaderLayoutKey = @"pt_profile_header_layout";
 static NSNumber *PTTransientFYPLayoutOverride=nil;
 static NSNumber *PTTransientInboxWallpaperOverride=nil;
 static NSNumber *PTTransientProfileWallpaperOverride=nil;
@@ -72,6 +73,7 @@ static void PTRefreshInboxWallpaperViews(void);
 static UIView *PTInboxWallpaperHostView(UIViewController *controller);
 static UIView *PTProfileWallpaperHostView(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
+static void PTApplyProfileHeaderLayout(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
@@ -231,6 +233,10 @@ static char PTProfileWallpaperHostKey;
 static char PTWallpaperPickerProfileKey;
 static char PTProfileMenuLongPressKey;
 static char PTProfileQuickControlsKey;
+static char PTProfileHeaderAvatarBaseKey;
+static char PTProfileHeaderIdentityBaseKey;
+static char PTProfileHeaderAvatarTransformKey;
+static char PTProfileHeaderIdentityTransformKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
@@ -566,10 +572,12 @@ static void PTInstallInboxWallpaperHooks(void) {
 static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
     if (PTOriginalProfileWallpaperViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalProfileWallpaperViewDidAppear)(self,_cmd,animated);
     PTApplyProfileWallpaper((UIViewController *)self);
+    PTApplyProfileHeaderLayout((UIViewController *)self);
 }
 static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileWallpaperViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileWallpaperViewDidLayoutSubviews)(self,_cmd);
     PTApplyProfileWallpaper((UIViewController *)self);
+    PTApplyProfileHeaderLayout((UIViewController *)self);
 }
 static void PTInstallProfileWallpaperHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
@@ -1293,6 +1301,86 @@ static UIView *PTProfileWallpaperHostView(UIViewController *controller) {
         }
     }
     return nil;
+}
+static BOOL PTProfileHeaderLayoutEnabled(void) {
+    NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:PTProfileHeaderLayoutKey];
+    return value ? value.boolValue : YES;
+}
+static BOOL PTProfileHeaderMarker(UIView *view, NSArray<NSString *> *markers) {
+    if (!view) return NO;
+    NSString *marker=[NSString stringWithFormat:@"%@ %@ %@",NSStringFromClass(view.class),view.accessibilityIdentifier ?: @"",view.accessibilityLabel ?: @""].lowercaseString;
+    for (NSString *value in markers) if ([marker containsString:value]) return YES;
+    return NO;
+}
+static UIImageView *PTFindProfileAvatar(UIView *view, UIView *header) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    if ([view isKindOfClass:UIImageView.class] && PTProfileHeaderMarker(view,@[@"avatar",@"profilephoto",@"profile_photo",@"headimage"])) {
+        CGRect frame=[view convertRect:view.bounds toView:header];
+        if (CGRectGetWidth(frame)>=40 && CGRectGetHeight(frame)>=40 && fabs(CGRectGetWidth(frame)-CGRectGetHeight(frame))<16) return (UIImageView *)view;
+    }
+    for (UIView *subview in view.subviews) {
+        UIImageView *found=PTFindProfileAvatar(subview,header);
+        if (found) return found;
+    }
+    return nil;
+}
+static BOOL PTProfileIdentityMarkerFound(UIView *view) {
+    if (!view || view.hidden || view.alpha<.05) return NO;
+    if (PTProfileHeaderMarker(view,@[@"username",@"user_name",@"signature",@"profilebio",@"profile_bio",@"followers",@"following"])) return YES;
+    for (UIView *subview in view.subviews) if (PTProfileIdentityMarkerFound(subview)) return YES;
+    return NO;
+}
+static UIView *PTFindProfileIdentityGroup(UIView *view, UIView *header) {
+    if (!view || view==header || view.hidden || view.alpha<.05) return nil;
+    if (([view isKindOfClass:UIStackView.class] || [view isKindOfClass:UIView.class]) && PTProfileIdentityMarkerFound(view)) {
+        CGRect frame=[view convertRect:view.bounds toView:header];
+        if (CGRectGetWidth(frame)>=80 && CGRectGetHeight(frame)>=24 && CGRectGetHeight(frame)<CGRectGetHeight(header.bounds)*.70) return view;
+    }
+    for (UIView *subview in view.subviews) {
+        UIView *found=PTFindProfileIdentityGroup(subview,header);
+        if (found) return found;
+    }
+    return nil;
+}
+static void PTApplyProfileHeaderLayout(UIViewController *controller) {
+    if (!PTIsTargetTikTokBuild() || !PTProfileHeaderLayoutEnabled() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"] || !controller.isViewLoaded || !controller.view.window) return;
+    UIView *header=PTProfileWallpaperHostView(controller);
+    if (!header || ![NSStringFromClass(header.class) isEqualToString:@"TTKProfileHeaderTopContainerView"]) return;
+    UIImageView *avatar=PTFindProfileAvatar(header,header);
+    UIView *identity=PTFindProfileIdentityGroup(header,header);
+    UIView *parent=avatar.superview;
+    if (!avatar || !identity || !parent || identity.superview!=parent || avatar==identity) return;
+    CGRect avatarFrame=avatar.frame;
+    CGRect identityFrame=identity.frame;
+    if (CGRectGetWidth(parent.bounds)<CGRectGetWidth(avatarFrame)+CGRectGetWidth(identityFrame)+48) return;
+    NSValue *savedAvatar=objc_getAssociatedObject(avatar,&PTProfileHeaderAvatarBaseKey);
+    NSValue *savedIdentity=objc_getAssociatedObject(identity,&PTProfileHeaderIdentityBaseKey);
+    if (!savedAvatar) {
+        savedAvatar=[NSValue valueWithCGRect:avatarFrame];
+        objc_setAssociatedObject(avatar,&PTProfileHeaderAvatarBaseKey,savedAvatar,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(avatar,&PTProfileHeaderAvatarTransformKey,[NSValue valueWithCGAffineTransform:avatar.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!savedIdentity) {
+        savedIdentity=[NSValue valueWithCGRect:identityFrame];
+        objc_setAssociatedObject(identity,&PTProfileHeaderIdentityBaseKey,savedIdentity,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(identity,&PTProfileHeaderIdentityTransformKey,[NSValue valueWithCGAffineTransform:identity.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    avatarFrame=savedAvatar.CGRectValue;
+    identityFrame=savedIdentity.CGRectValue;
+    CGFloat gap=16;
+    CGFloat left=16;
+    CGFloat targetAvatarX=left;
+    CGFloat targetIdentityX=targetAvatarX+CGRectGetWidth(avatarFrame)+gap;
+    CGFloat rightInset=16;
+    CGFloat maxIdentityWidth=CGRectGetWidth(parent.bounds)-targetIdentityX-rightInset;
+    if (maxIdentityWidth<80) return;
+    if (CGRectGetWidth(identityFrame)>maxIdentityWidth) return;
+    CGFloat avatarDeltaX=targetAvatarX-CGRectGetMinX(avatarFrame);
+    CGFloat identityDeltaX=targetIdentityX-CGRectGetMinX(identityFrame);
+    CGAffineTransform avatarBase=[objc_getAssociatedObject(avatar,&PTProfileHeaderAvatarTransformKey) CGAffineTransformValue];
+    CGAffineTransform identityBase=[objc_getAssociatedObject(identity,&PTProfileHeaderIdentityTransformKey) CGAffineTransformValue];
+    avatar.transform=CGAffineTransformTranslate(avatarBase,avatarDeltaX,0);
+    identity.transform=CGAffineTransformTranslate(identityBase,identityDeltaX,0);
 }
 static UIViewController *PTTop(void) {
     UIViewController *controller=PTWindow().rootViewController;
