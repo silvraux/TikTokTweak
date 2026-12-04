@@ -11,10 +11,16 @@ static NSString * const PTProfileWallpaperOpacityKey = @"pt_profile_wallpaper_op
 static NSString * const PTLayoutCaptureSavedKey = @"pt_layout_capture_saved";
 static NSString * const PTLayoutCaptureDateKey = @"pt_layout_capture_date";
 static NSString * const PTLayoutCaptureErrorKey = @"pt_layout_capture_error";
+static NSString * const PTFYPLayoutEnabledKey = @"pt_fyp_layout_enabled";
 static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
 static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
 static void PTSetGateEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTGatePreferenceKey]; }
+static BOOL PTFYPLayoutEnabled(void) {
+    NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:PTFYPLayoutEnabledKey];
+    return value ? value.boolValue : YES;
+}
+static void PTSetFYPLayoutEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTFYPLayoutEnabledKey]; }
 static NSString *PTInboxWallpaperPath(void) {
     NSURL *directory=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     return directory ? [directory URLByAppendingPathComponent:PTInboxWallpaperFilename].path : nil;
@@ -52,6 +58,7 @@ static NSString *PTLayoutCaptureStatus(void) {
 static UIWindow *PTWindow(void);
 static UIViewController *PTTop(void);
 static void PTPresentDiagnosticsResult(BOOL saved, NSError *error);
+static NSUInteger PTApplyFYPLayoutToVisibleRoots(void);
 static void PTRefreshInboxWallpaperViews(void);
 static void PTInstallInboxWallpaperButton(UIViewController *controller);
 static void PTInstallProfileWallpaperButton(UIViewController *controller);
@@ -429,6 +436,8 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)captureLayoutDiagnostics;
 - (void)viewLayoutDiagnostics;
 - (void)exportLayoutDiagnostics;
+- (void)fypLayoutChanged:(UISwitch *)sender;
+- (void)applyFYPLayoutNow;
 @end
 
 @interface PTManager : NSObject <PHPickerViewControllerDelegate>
@@ -465,11 +474,12 @@ static void PTRefreshInboxWallpaperViews(void) {
     else [nav dismissViewControllerAnimated:YES completion:nil];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section==4 ? 3 : ((section==1 || section==2) ? 3 : 1); }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section==3 ? 2 : (section==4 ? 3 : ((section==1 || section==2) ? 3 : 1)); }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section==0) return @"TikTok profile background";
     if (section==1) return @"Inbox wallpaper";
     if (section==2) return @"Profile banner wallpaper";
+    if (section==3) return @"FYP Liquid Glass layout";
     if (section==4) return @"Local layout diagnostics";
     return @"Scope and use";
 }
@@ -477,6 +487,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     if (section==0) return @"This switch changes two local TikTok UI gates only. TikTok controls account eligibility and whether a save is accepted.";
     if (section==1) return @"Inbox wallpaper is stored on this device and shown behind the main Inbox list in TikTok 47.6.0 build 476038. It is not uploaded or synced, and it does not change individual chat wallpapers.";
     if (section==2) return @"Profile banner wallpaper is stored on this device and shown behind your own profile banner area only. It is not uploaded or visible to other users. Use the slider to balance the image against banner text and controls.";
+    if (section==3) return @"This changes only the verified FYP interaction containers in TikTok 47.6.0 build 476038. Video/content, native targets, and the native top tabs are not replaced. Turn it on, tap Apply now, then return to the FYP.";
     if (section==4) return @"Capture runs once, 10 seconds after you request it. Close Settings and return to the FYP before it runs; a result alert appears when it finishes, and the last result remains shown here. Export uses the standard iOS share sheet only after you choose it. The file records class names, layout geometry, and target/action selector names, but no captions, account data, or images. No automatic upload or sync.";
     return @"Inbox and profile wallpapers are independent local display customizations. Removing either image restores that area to TikTok's normal appearance.";
 }
@@ -532,6 +543,19 @@ static void PTRefreshInboxWallpaperViews(void) {
         cell.textLabel.text=@"Remove profile banner wallpaper";
         cell.detailTextLabel.text=PTProfileWallpaperEnabled() ? @"Delete the locally saved image" : @"No wallpaper is currently selected";
         cell.textLabel.textColor=PTProfileWallpaperEnabled() ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
+    } else if (indexPath.section==3 && indexPath.row==0) {
+        cell.textLabel.text=@"Enable FYP Liquid Glass layout";
+        cell.detailTextLabel.text=PTIsTargetTikTokBuild() ? @"Moves verified FYP actions left and creator/caption right" : @"Unavailable: requires TikTok 47.6.0 build 476038";
+        UISwitch *toggle=[UISwitch new];
+        toggle.on=PTFYPLayoutEnabled();
+        toggle.enabled=PTIsTargetTikTokBuild();
+        [toggle addTarget:self action:@selector(fypLayoutChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView=toggle;
+        cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    } else if (indexPath.section==3 && indexPath.row==1) {
+        cell.textLabel.text=@"Apply FYP layout now";
+        cell.detailTextLabel.text=@"Run against the currently visible verified FYP containers";
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     } else if (indexPath.section==4) {
         if (indexPath.row==0) {
             cell.textLabel.text=@"Capture hierarchy in 10 seconds";
@@ -560,9 +584,23 @@ static void PTRefreshInboxWallpaperViews(void) {
     else if (indexPath.section==1 && indexPath.row==2 && PTInboxWallpaperEnabled()) [self removeInboxWallpaper];
     else if (indexPath.section==2 && indexPath.row==0) [self chooseProfileWallpaper];
     else if (indexPath.section==2 && indexPath.row==2 && PTProfileWallpaperEnabled()) [self removeProfileWallpaper];
+    else if (indexPath.section==3 && indexPath.row==1) [self applyFYPLayoutNow];
     else if (indexPath.section==4 && indexPath.row==0) [self captureLayoutDiagnostics];
     else if (indexPath.section==4 && indexPath.row==1) [self viewLayoutDiagnostics];
     else if (indexPath.section==4 && indexPath.row==2) [self exportLayoutDiagnostics];
+}
+- (void)fypLayoutChanged:(UISwitch *)sender {
+    PTSetFYPLayoutEnabled(sender.on);
+    [self.tableView reloadData];
+    if (sender.on) [self applyFYPLayoutNow];
+}
+- (void)applyFYPLayoutNow {
+    if (!PTFYPLayoutEnabled()) return;
+    NSUInteger applied=PTApplyFYPLayoutToVisibleRoots();
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:applied ? @"FYP layout applied" : @"FYP containers not found"
+        message:applied ? [NSString stringWithFormat:@"Applied to %lu verified live FYP container%@. Return to the FYP to see the left actions and right creator/caption layout.",(unsigned long)applied,applied==1 ? @"" : @"s"] : @"Open the For You feed, wait for a video to settle, and tap Apply FYP layout now again. No native video or content was changed.",preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)captureLayoutDiagnostics {
     if (PTLayoutCapturePending) return;
@@ -1040,11 +1078,11 @@ static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTr
     CGFloat dy=targetOrigin.y-CGRectGetMinY(baseFrame);
     group.transform=CGAffineTransformTranslate(baseTransform,dx,dy);
 }
-static void PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
-    if (!PTIsTargetTikTokBuild() || !interactionRoot || !interactionRoot.window) return;
+static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
+    if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled() || !interactionRoot || !interactionRoot.window) return NO;
     UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
     // The capture showed this root directly inside AWEFeedViewCell; this prevents Inbox/Profile/Settings views from matching.
-    if (!interactionRoot || !main || !PTHasExactAncestorClass(interactionRoot,@"AWEFeedViewCell")) return;
+    if (!main || !PTHasExactAncestorClass(interactionRoot,@"AWEFeedViewCell")) return NO;
     UIView *actions=nil, *creatorAndCaption=nil;
     NSMutableArray *pending=[NSMutableArray arrayWithObject:main];
     while (pending.count) {
@@ -1058,7 +1096,7 @@ static void PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
         }
         [pending addObjectsFromArray:candidate.subviews];
     }
-    if (!actions || !creatorAndCaption || actions==creatorAndCaption) return;
+    if (!actions || !creatorAndCaption || actions==creatorAndCaption) return NO;
     if (!objc_getAssociatedObject(actions,&PTFYPBaseTransformKey)) {
         objc_setAssociatedObject(actions,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:actions.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(actions,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:actions.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1079,11 +1117,25 @@ static void PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
     PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
     objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return YES;
 }
 static void PTApplyFYPLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window) return;
     // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
     PTApplyFYPLayoutToInteractionRoot(PTFindViewOfRuntimeClass(controller.view,@"TTKFeedInteractionRootView"));
+}
+static NSUInteger PTApplyFYPLayoutToVisibleRoots(void) {
+    if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled()) return 0;
+    NSUInteger applied=0;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.windowLevel!=UIWindowLevelNormal || window.hidden || window.alpha<=.01 || !window.rootViewController) continue;
+            UIView *root=PTFindViewOfRuntimeClass(window, @"TTKFeedInteractionRootView");
+            if (root && PTApplyFYPLayoutToInteractionRoot(root)) applied++;
+        }
+    }
+    return applied;
 }
 static UIView *PTFYPInteractionRootAncestor(UIView *view) {
     Class rootClass=objc_getClass("TTKFeedInteractionRootView");
@@ -1104,6 +1156,7 @@ static IMP PTOriginalFYPInteractionLayout=NULL;
 static IMP PTOriginalFYPRuntimeRootLayout=NULL;
 static IMP PTOriginalFYPInteractionMainLayout=NULL;
 static IMP PTOriginalFYPInteractionStackLayout=NULL;
+static IMP PTOriginalFYPRightInteractionStackLayout=NULL;
 static IMP PTOriginalFYPFeedCellLayout=NULL;
 static IMP PTOriginalFYPRuntimeFeedCellLayout=NULL;
 static void PTScheduleFYPLayoutBurst(UIView *root) {
@@ -1143,6 +1196,13 @@ static void PTFYPInteractionMainLayoutHook(id self, SEL _cmd) {
 }
 static void PTFYPInteractionStackLayoutHook(id self, SEL _cmd) {
     if (PTOriginalFYPInteractionStackLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionStackLayout)(self,_cmd);
+    UIView *root=PTFYPInteractionRootAncestor((UIView *)self);
+    if (!root) return;
+    PTApplyFYPLayoutToInteractionRoot(root);
+    PTScheduleFYPLayoutBurst(root);
+}
+static void PTFYPRightInteractionStackLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalFYPRightInteractionStackLayout) ((void(*)(id,SEL))PTOriginalFYPRightInteractionStackLayout)(self,_cmd);
     UIView *root=PTFYPInteractionRootAncestor((UIView *)self);
     if (!root) return;
     PTApplyFYPLayoutToInteractionRoot(root);
@@ -1195,6 +1255,16 @@ static void PTInstallFYPLayoutHook(void) {
             Method inherited=class_getInstanceMethod(cls,selector);
             if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionStackLayoutHook,method_getTypeEncoding(inherited)))
                 PTOriginalFYPInteractionStackLayout=method_getImplementation(inherited);
+        }
+    }
+    if (!PTOriginalFYPRightInteractionStackLayout) {
+        Class cls=objc_getClass("TTKFeedRightInteractionStackView");
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasSimpleSignature(method,'v')) PTOriginalFYPRightInteractionStackLayout=method_setImplementation(method,(IMP)PTFYPRightInteractionStackLayoutHook);
+        else {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPRightInteractionStackLayoutHook,method_getTypeEncoding(inherited)))
+                PTOriginalFYPRightInteractionStackLayout=method_getImplementation(inherited);
         }
     }
     if (!PTOriginalFYPInteractionMainLayout) {
