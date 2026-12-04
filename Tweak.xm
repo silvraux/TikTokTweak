@@ -116,6 +116,23 @@ static BOOL PTMethodHasVoidBoolArgumentSignature(Method method) {
     free(argumentType);
     return valid;
 }
+static BOOL PTMethodHasVoidIntegerArgumentSignature(Method method) {
+    if (!method || method_getNumberOfArguments(method)!=3) return NO;
+    char *returnType=method_copyReturnType(method);
+    char *selfType=method_copyArgumentType(method,0);
+    char *selectorType=method_copyArgumentType(method,1);
+    char *argumentType=method_copyArgumentType(method,2);
+    BOOL valid=returnType && returnType[0]=='v' && returnType[1]=='\0' &&
+        selfType && selfType[0]=='@' && selfType[1]=='\0' &&
+        selectorType && selectorType[0]==':' && selectorType[1]=='\0' &&
+        argumentType && (argumentType[0]=='Q' || argumentType[0]=='q' || argumentType[0]=='I' ||
+            argumentType[0]=='i' || argumentType[0]=='L' || argumentType[0]=='l') && argumentType[1]=='\0';
+    free(returnType);
+    free(selfType);
+    free(selectorType);
+    free(argumentType);
+    return valid;
+}
 static Method PTDirectMethod(Class cls, SEL selector) {
     if (!cls || !selector) return NULL;
     unsigned int count=0;
@@ -162,6 +179,8 @@ static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
 static IMP PTOriginalLikeSetSelected=NULL;
+static IMP PTOriginalLikeSendActions=NULL;
+static CFTimeInterval PTLastFireLikeTime=0;
 static void PTShowFireLike(UIView *button) {
     UIWindow *window=button.window;
     if (!window) return;
@@ -195,22 +214,52 @@ static void PTShowFireLike(UIView *button) {
         }];
     } completion:^(__unused BOOL finished){ [fire removeFromSuperview]; }];
 }
+static void PTMaybeShowFireLike(UIView *button) {
+    CFTimeInterval now=CACurrentMediaTime();
+    if (now-PTLastFireLikeTime<.35) return;
+    PTLastFireLikeTime=now;
+    PTShowFireLike(button);
+}
 static void PTLikeSetSelectedHook(id self, SEL _cmd, BOOL selected) {
     BOOL was=[self isSelected];
     if (PTOriginalLikeSetSelected) ((void(*)(id,SEL,BOOL))PTOriginalLikeSetSelected)(self,_cmd,selected);
-    if (selected && !was) PTShowFireLike((UIView *)self);
+    if (selected && !was) PTMaybeShowFireLike((UIView *)self);
+}
+static void PTLikeSendActionsHook(id self, SEL _cmd, UIControlEvents events) {
+    if (PTOriginalLikeSendActions)
+        ((void(*)(id,SEL,UIControlEvents))PTOriginalLikeSendActions)(self,_cmd,events);
+    if ((events & UIControlEventTouchUpInside) != 0) {
+        __weak id weakSelf=self;
+        dispatch_async(dispatch_get_main_queue(),^{
+            id strongSelf=weakSelf;
+            if (strongSelf && [strongSelf isSelected]) PTMaybeShowFireLike((UIView *)strongSelf);
+        });
+    }
 }
 static void PTInstallLikeAnimationHook(void) {
-    if (!PTIsTargetTikTokBuild() || PTOriginalLikeSetSelected) return;
+    if (!PTIsTargetTikTokBuild() || (PTOriginalLikeSetSelected && PTOriginalLikeSendActions)) return;
     Class cls=objc_getClass("AWEFeedVideoButton");
-    SEL selector=@selector(setSelected:);
-    Method method=PTDirectMethod(cls,selector);
-    if (method && PTMethodHasVoidBoolArgumentSignature(method))
-        PTOriginalLikeSetSelected=method_setImplementation(method,(IMP)PTLikeSetSelectedHook);
-    else if (!method) {
-        Method inherited=class_getInstanceMethod(cls,selector);
-        if (inherited && PTMethodHasVoidBoolArgumentSignature(inherited) && class_addMethod(cls,selector,(IMP)PTLikeSetSelectedHook,method_getTypeEncoding(inherited)))
-            PTOriginalLikeSetSelected=method_getImplementation(inherited);
+    if (!PTOriginalLikeSetSelected) {
+        SEL selector=@selector(setSelected:);
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasVoidBoolArgumentSignature(method))
+            PTOriginalLikeSetSelected=method_setImplementation(method,(IMP)PTLikeSetSelectedHook);
+        else if (!method) {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasVoidBoolArgumentSignature(inherited) && class_addMethod(cls,selector,(IMP)PTLikeSetSelectedHook,method_getTypeEncoding(inherited)))
+                PTOriginalLikeSetSelected=method_getImplementation(inherited);
+        }
+    }
+    if (!PTOriginalLikeSendActions) {
+        SEL selector=@selector(sendActionsForControlEvents:);
+        Method method=PTDirectMethod(cls,selector);
+        if (method && PTMethodHasVoidIntegerArgumentSignature(method))
+            PTOriginalLikeSendActions=method_setImplementation(method,(IMP)PTLikeSendActionsHook);
+        else if (!method) {
+            Method inherited=class_getInstanceMethod(cls,selector);
+            if (inherited && PTMethodHasVoidIntegerArgumentSignature(inherited) && class_addMethod(cls,selector,(IMP)PTLikeSendActionsHook,method_getTypeEncoding(inherited)))
+                PTOriginalLikeSendActions=method_getImplementation(inherited);
+        }
     }
 }
 static BOOL PTViewIsInsideActiveInboxHost(UIView *view) {
@@ -1196,15 +1245,6 @@ static UIView *PTFYPInteractionRootAncestor(UIView *view) {
         if (rootClass && [candidate isKindOfClass:rootClass]) return candidate;
     return nil;
 }
-static void PTForceTikTokDarkMode(void) {
-    if (!PTIsTargetTikTokBuild()) return;
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (![scene isKindOfClass:UIWindowScene.class]) continue;
-        for (UIWindow *window in ((UIWindowScene *)scene).windows)
-            if (window.windowLevel==UIWindowLevelNormal && window.overrideUserInterfaceStyle!=UIUserInterfaceStyleDark)
-                window.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
-    }
-}
 static IMP PTOriginalFYPInteractionLayout=NULL;
 static IMP PTOriginalFYPRuntimeRootLayout=NULL;
 static IMP PTOriginalFYPInteractionMainLayout=NULL;
@@ -1355,7 +1395,6 @@ static void PTInstallFYPLayoutHook(void) {
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
         if (PTIsTargetTikTokBuild()) {
-            PTForceTikTokDarkMode();
             PTInstallFYPLayoutHook();
             PTInstallLikeAnimationHook();
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -1391,7 +1430,6 @@ static void PTInstallViewDidAppearHook(void) {
 %ctor {
     @autoreleasepool {
         PTInstallProfileBackgroundGateHooks();
-        PTForceTikTokDarkMode();
         PTInstallFYPLayoutHook();
         PTInstallLikeAnimationHook();
         PTInstallInboxWallpaperHooks();
@@ -1400,7 +1438,6 @@ static void PTInstallViewDidAppearHook(void) {
         PTInstallViewDidAppearHook();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTInstallProfileBackgroundGateHooks();
-            PTForceTikTokDarkMode();
             PTInstallFYPLayoutHook();
             PTInstallLikeAnimationHook();
             PTInstallInboxWallpaperHooks();
@@ -1411,6 +1448,6 @@ static void PTInstallViewDidAppearHook(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTForceTikTokDarkMode(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
     }
 }
