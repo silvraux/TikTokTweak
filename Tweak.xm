@@ -1816,8 +1816,13 @@ static void PTRefresh(void) {
                 if (scene.activationState!=UISceneActivationStateForegroundActive) continue;
                 NSHashTable *visited=[NSHashTable weakObjectsHashTable];
                 for (UIWindow *window in ((UIWindowScene *)scene).windows)
-                    if (window.windowLevel==UIWindowLevelNormal)
+                    if (window.windowLevel==UIWindowLevelNormal) {
                         PTApplyLiquidGlassTabBarsForController(window.rootViewController,visited);
+                        // TikTok can dynamically subclass or reparent its custom
+                        // bar after the controller walk. Search only for the
+                        // verified TTKTabBar class in the live window.
+                        PTApplyLiquidGlassTabBarInWindow(window);
+                    }
             }
         }
         PTApplyFYPLayout(PTTop());

@@ -97,6 +97,16 @@ static UIView *PTFindExactView(UIView *view, NSString *className) {
     }
     return nil;
 }
+static UIView *PTFindTTKTabBar(UIView *view) {
+    if (!view) return nil;
+    Class tabBarClass=objc_getClass("TTKTabBar");
+    if (tabBarClass && [view isKindOfClass:tabBarClass]) return view;
+    for (UIView *child in view.subviews) {
+        UIView *found=PTFindTTKTabBar(child);
+        if (found) return found;
+    }
+    return nil;
+}
 static BOOL PTGlassNeedsDarkMaterial(UIView *bar) {
     if (bar.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark) return YES;
     CGFloat r=0,g=0,b=0,a=0;
@@ -134,7 +144,8 @@ static void PTRestoreLiquidGlassTabBar(UIView *bar) {
         if ([state.nativeBackground isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)state.nativeBackground).effect=state.nativeEffect;
         state.nativeBackground.opaque=state.nativeOpaque;
     }
-    if ([NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"]) {
+    Class ttkTabBarClass=objc_getClass("TTKTabBar");
+    if (ttkTabBarClass && [bar isKindOfClass:ttkTabBarClass]) {
         bar.backgroundColor=state.hostBackgroundColor;
         bar.opaque=state.hostOpaque;
     }
@@ -144,7 +155,8 @@ static void PTRestoreLiquidGlassTabBar(UIView *bar) {
 static BOOL PTIsVerifiedFiveItemTabHost(UIView *bar) {
     if (!bar) return NO;
     if ([bar isKindOfClass:UITabBar.class]) return ((UITabBar *)bar).items.count==5;
-    if (![NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"]) return NO;
+    Class ttkTabBarClass=objc_getClass("TTKTabBar");
+    if (!ttkTabBarClass || ![bar isKindOfClass:ttkTabBarClass]) return NO;
     NSMutableArray<UIView *> *controls=[NSMutableArray array];
     PTCollectNativeTabControls(bar,controls,nil);
     // TikTok may add hidden/auxiliary UIControls to this host. The exact
@@ -179,7 +191,8 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
         state.nativeBackground.opaque=NO;
         if ([state.nativeBackground isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)state.nativeBackground).effect=nil;
     }
-    if ([NSStringFromClass(bar.class) isEqualToString:@"TTKTabBar"]) {
+    Class ttkTabBarClass=objc_getClass("TTKTabBar");
+    if (ttkTabBarClass && [bar isKindOfClass:ttkTabBarClass]) {
         bar.backgroundColor=UIColor.clearColor;
         bar.opaque=NO;
     }
@@ -218,9 +231,14 @@ static void PTApplyLiquidGlassTabBarsForController(UIViewController *controller,
         if (bar.items.count==5) PTApplyLiquidGlassTabBar(bar);
     }
     if ([NSStringFromClass(controller.class) isEqualToString:@"TTKTabBarController_hmd_subfix_"] && controller.isViewLoaded) {
-        UIView *bar=PTFindExactView(controller.view,@"TTKTabBar");
+        UIView *bar=PTFindTTKTabBar(controller.view);
         if (bar) PTApplyLiquidGlassTabBar(bar);
     }
     for (UIViewController *child in controller.childViewControllers) PTApplyLiquidGlassTabBarsForController(child,visited);
     PTApplyLiquidGlassTabBarsForController(controller.presentedViewController,visited);
+}
+static void PTApplyLiquidGlassTabBarInWindow(UIWindow *window) {
+    if (!window) return;
+    UIView *bar=PTFindTTKTabBar(window);
+    if (bar) PTApplyLiquidGlassTabBar(bar);
 }
