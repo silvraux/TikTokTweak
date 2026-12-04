@@ -1,6 +1,6 @@
 Package: com.yourname.tiktoktweak
 Name: TikTokTweak
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm64
 Description: TikTok 47.6 profile-background UI option
 Maintainer: YourName
