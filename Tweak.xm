@@ -502,30 +502,6 @@ static IMP PTOriginalInboxViewDidAppear=NULL;
 static IMP PTOriginalInboxViewDidLayoutSubviews=NULL;
 static IMP PTOriginalProfileWallpaperViewDidAppear=NULL;
 static IMP PTOriginalProfileWallpaperViewDidLayoutSubviews=NULL;
-static char PTProfileFireTokLongPressKey;
-@interface PTProfileFireTokGestureTarget : NSObject
-@end
-@implementation PTProfileFireTokGestureTarget
-- (void)openFireTokSettings:(UILongPressGestureRecognizer *)recognizer {
-    if (recognizer.state==UIGestureRecognizerStateBegan) {
-        id manager=[(id)objc_getClass("PTManager") performSelector:@selector(shared)];
-        [manager performSelector:@selector(openSettings)];
-    }
-}
-@end
-static void PTInstallProfileFireTokLongPress(UIViewController *controller) {
-    if (!controller.isViewLoaded || !controller.view) return;
-    if (objc_getAssociatedObject(controller,&PTProfileFireTokLongPressKey)) return;
-    PTProfileFireTokGestureTarget *target=[PTProfileFireTokGestureTarget new];
-    UILongPressGestureRecognizer *gesture=[[UILongPressGestureRecognizer alloc] initWithTarget:target action:@selector(openFireTokSettings:)];
-    gesture.minimumPressDuration=.75;
-    gesture.allowableMovement=24;
-    gesture.cancelsTouchesInView=NO;
-    gesture.accessibilityLabel=@"Open FireTok settings";
-    [controller.view addGestureRecognizer:gesture];
-    objc_setAssociatedObject(gesture,&PTProfileFireTokLongPressKey,target,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(controller,&PTProfileFireTokLongPressKey,gesture,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
 static void PTInboxViewDidLoadHook(id self, SEL _cmd) {
     if (PTOriginalInboxViewDidLoad) ((void(*)(id,SEL))PTOriginalInboxViewDidLoad)(self,_cmd);
     PTApplyInboxWallpaper((UIViewController *)self);
@@ -580,7 +556,6 @@ static void PTInstallInboxWallpaperHooks(void) {
 static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
     if (PTOriginalProfileWallpaperViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalProfileWallpaperViewDidAppear)(self,_cmd,animated);
     PTApplyProfileWallpaper((UIViewController *)self);
-    PTInstallProfileFireTokLongPress((UIViewController *)self);
 }
 static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileWallpaperViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileWallpaperViewDidLayoutSubviews)(self,_cmd);
@@ -748,6 +723,12 @@ static UIView *PTSettingsFindText(UIView *view, NSString *text) {
 static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
     if (recognizer.state==UIGestureRecognizerStateRecognized) [PTManager.shared openSettings];
 }
+static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
+    if (!view || view.hidden || view.alpha<.05) return NO;
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString isEqualToString:text.lowercaseString]) return YES;
+    for (UIView *subview in view.subviews) if (PTSettingsContainsText(subview,text)) return YES;
+    return NO;
+}
 
 @interface PTSettingsTableProxy : NSObject <UITableViewDataSource, UITableViewDelegate>
 @property(nonatomic,weak) id<UITableViewDataSource> originalDataSource;
@@ -767,19 +748,19 @@ static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
     if ([source respondsToSelector:@selector(numberOfSectionsInTableView:)]) return [source numberOfSectionsInTableView:self.tableView];
     return 1;
 }
-- (NSInteger)findAccountSection {
+- (NSInteger)findSettingsPrivacySection {
     id<UITableViewDataSource> source=self.originalDataSource;
     NSInteger count=[self originalSectionCount];
     if ([source respondsToSelector:@selector(tableView:titleForHeaderInSection:)]) {
         for (NSInteger section=0;section<count;section++)
-            if ([[source tableView:self.tableView titleForHeaderInSection:section] isEqualToString:@"Account"]) return section;
+            if ([[source tableView:self.tableView titleForHeaderInSection:section].lowercaseString isEqualToString:@"settings and privacy"]) return section;
     }
     for (NSInteger section=0;section<count;section++) {
         UIView *header=[self.tableView headerViewForSection:section];
-        if (PTSettingsFindText(header,@"Account")) return section;
+        if (PTSettingsContainsText(header,@"Settings and privacy")) return section;
     }
     for (UITableViewCell *cell in self.tableView.visibleCells) {
-        if (!PTSettingsFindText(cell,@"Account")) continue;
+        if (!PTSettingsContainsText(cell,@"Settings and privacy")) continue;
         NSIndexPath *path=[self.tableView indexPathForCell:cell];
         if (path) return path.section;
     }
@@ -792,9 +773,9 @@ static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
     if (!source || source==self || ![source respondsToSelector:@selector(tableView:numberOfRowsInSection:)]) return NO;
     self.originalDataSource=source;
     self.originalDelegate=table.delegate;
-    // FireTok is a synthetic native section at the very top, before Activity.
-    // Keep all original sections translated unchanged after this insertion.
-    self.insertedBeforeSection=0;
+    // FireTok is a synthetic native section immediately below Settings and privacy.
+    self.insertedBeforeSection=[self findSettingsPrivacySection]+1;
+    if (self.insertedBeforeSection<=0) return NO;
     objc_setAssociatedObject(table,&PTSettingsTableProxyKey,self,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     table.dataSource=self;
     table.delegate=self;
@@ -1052,11 +1033,10 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
     PTInstallInboxWallpaperHooks();
     PTInstallSettingsEntryHooks();
     UIViewController *top=PTTop();
-    BOOL fromProfile=top && [NSStringFromClass(top.class) isEqualToString:@"TTKProfileHomeViewController"];
-    if (!top || (![self isSettingsController:top] && !fromProfile)) return;
+    if (!top || ![self isSettingsController:top]) return;
     PTProfileBackgroundSettingsController *controller=[[PTProfileBackgroundSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     controller.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
-    if ([self isSettingsController:top] && top.navigationController) [top.navigationController pushViewController:controller animated:YES];
+    if (top.navigationController) [top.navigationController pushViewController:controller animated:YES];
     else {
         UINavigationController *navigation=[[UINavigationController alloc] initWithRootViewController:controller];
         navigation.modalPresentationStyle=UIModalPresentationPageSheet;
@@ -1093,7 +1073,9 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
     [self.settingsEntry removeFromSuperview];
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
-    return controller && [NSStringFromClass(controller.class) isEqualToString:@"TTKSettingsViewController"];
+    if (!controller) return NO;
+    if ([NSStringFromClass(controller.class) isEqualToString:@"TTKSettingsViewController"]) return YES;
+    return [self containsSettingsLabel:controller.viewIfLoaded];
 }
 - (BOOL)containsSettingsLabel:(UIView *)view {
     if (!view || view.hidden || view.alpha<.05) return NO;
