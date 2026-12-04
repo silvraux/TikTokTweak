@@ -1,6 +1,6 @@
 # TikTok 47.6.0 build 476038: stabilization validation
 
-This patch is a safety rollback plus a testable glass capsule and local diagnostics. It is not the final left-rail/right-caption implementation. No device tests below have been performed in the cloud environment.
+This patch uses the verified build-476038 feed hierarchy: native interaction groups are transformed reversibly, while the video, top tabs, native controls, targets/actions, and accessibility hierarchy remain owned by TikTok. No device tests below have been performed in the cloud environment.
 
 ## Install and native FYP restoration
 
@@ -8,7 +8,7 @@ Replace the previous injected TikTokTweak binary; do not load both versions. Ful
 
 On the exact requested build, confirm Community, Following, and For You stay native with no overlap. Confirm the status bar remains clear and the enlarged upper-left artifact is gone. Check creator text, video, and all action controls retain native sizes and ownership. Swipe through multiple pages, including reused cells, then switch between FYP, Inbox, Profile, and Settings. Check no stale or duplicated controls remain. Repeat with light and dark appearance, size/orientation changes supported by TikTok, and background/foreground transitions.
 
-The requested left action rail and right creator/caption block are **deferred**, not passing acceptance criteria. The code intentionally leaves those native until actual containers have been identified. Do not mark them implemented based on successful compilation or the presence of a diagnostic file.
+The requested left action rail and right creator/caption block are implemented as group transforms on the verified `TTKFeedInteractionStackView` containers. Acceptance still requires exact-device testing; compilation and hierarchy evidence alone are not runtime proof.
 
 ## Capsule
 
@@ -18,7 +18,7 @@ Tap Home, Friends, Create, Inbox, and Profile, including the outer edges of each
 
 Repeat in light/dark mode and after tab switches, FYP swipes, supported rotation/size changes, and foregrounding. Verify there is exactly one capsule and underline. Enable Reduce Transparency: the capsule should be removed and the saved native appearance restored. Disable it: the capsule should return. Native tab-bar bounds, native item frames, icon/title colors, and target/actions must not be changed by the tweak.
 
-If no capsule appears, the real native bar may not be a five-item UITabBar owned by a UITabBarController. Capture the actual hierarchy; do not add coordinate-based discovery. If an opaque private background remains, identify its exact class and owner first; do not indiscriminately hide background views.
+The active bar is a custom `TTKTabBar`, not a standard five-item `UITabBar`. The implementation targets that exact class and the verified `TTKTabBarBlurView` background only; it does not discover tabs by screen coordinates or alter their hierarchy.
 
 ## Capture evidence for the next patch
 

@@ -964,15 +964,101 @@ static UIViewController *PTTop(void) {
     }
     return controller;
 }
-// The actual FYP containers are not yet verified on build 476038.
-// Fail closed: never select/reparent controls by text, class-name fragments, or geometry.
-// A cold app restart is required to undo mutations made by the previous binary.
+static char PTFYPBaseTransformKey;
+static char PTFYPBaseFrameKey;
+static char PTFYPLayoutRootKey;
+static BOOL PTViewHasExactClass(UIView *view, NSString *className) {
+    if (!view) return NO;
+    if ([NSStringFromClass(view.class) isEqualToString:className]) return YES;
+    for (UIView *child in view.subviews) if (PTViewHasExactClass(child,className)) return YES;
+    return NO;
+}
+static UIView *PTFindExactDescendant(UIView *view, NSString *className) {
+    if (!view) return nil;
+    if ([NSStringFromClass(view.class) isEqualToString:className]) return view;
+    for (UIView *child in view.subviews) {
+        UIView *found=PTFindExactDescendant(child,className);
+        if (found) return found;
+    }
+    return nil;
+}
+static BOOL PTIsFYPControllerScope(UIViewController *controller) {
+    BOOL feedRoot=NO, feedPage=NO;
+    for (UIViewController *candidate=controller; candidate; candidate=candidate.parentViewController) {
+        NSString *name=NSStringFromClass(candidate.class);
+        if ([name isEqualToString:@"AWEFeedRootViewController"]) feedRoot=YES;
+        if ([name isEqualToString:@"AWENewFeedTableViewController"]) feedPage=YES;
+    }
+    return feedRoot && feedPage;
+}
+static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTransform baseTransform, CGPoint targetOrigin) {
+    if (!group) return;
+    CGFloat dx=targetOrigin.x-CGRectGetMinX(baseFrame);
+    CGFloat dy=targetOrigin.y-CGRectGetMinY(baseFrame);
+    group.transform=CGAffineTransformTranslate(baseTransform,dx,dy);
+}
 static void PTApplyFYPLayout(UIViewController *controller) {
-    (void)controller;
+    if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window || !PTIsFYPControllerScope(controller)) return;
+    UIView *interactionRoot=PTFindExactDescendant(controller.view,@"TTKFeedInteractionRootView");
+    UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
+    if (!interactionRoot || !main) return;
+    UIView *actions=nil, *creatorAndCaption=nil;
+    NSMutableArray *pending=[NSMutableArray arrayWithObject:main];
+    while (pending.count) {
+        UIView *candidate=pending.lastObject;
+        [pending removeLastObject];
+        if ([NSStringFromClass(candidate.class) isEqualToString:@"TTKFeedInteractionStackView"]) {
+            if (PTViewHasExactClass(candidate,@"TTKRightInteractionAreaBackgroundView")) actions=candidate;
+            if (PTViewHasExactClass(candidate,@"AWEPlayInteractionAuthorView") && PTViewHasExactClass(candidate,@"AWEPlayInteractionDescriptionLabel")) creatorAndCaption=candidate;
+        }
+        [pending addObjectsFromArray:candidate.subviews];
+    }
+    if (!actions || !creatorAndCaption || actions==creatorAndCaption) return;
+    if (!objc_getAssociatedObject(actions,&PTFYPBaseTransformKey)) {
+        objc_setAssociatedObject(actions,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:actions.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(actions,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:actions.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey)) {
+        objc_setAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:creatorAndCaption.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(creatorAndCaption,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:creatorAndCaption.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    CGRect rootBounds=interactionRoot.bounds;
+    CGRect actionFrame=[objc_getAssociatedObject(actions,&PTFYPBaseFrameKey) CGRectValue];
+    CGRect captionFrame=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseFrameKey) CGRectValue];
+    CGAffineTransform actionBase=[objc_getAssociatedObject(actions,&PTFYPBaseTransformKey) CGAffineTransformValue];
+    CGAffineTransform captionBase=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey) CGAffineTransformValue];
+    CGFloat leftX=MAX(8,CGRectGetMinX(rootBounds)+12);
+    CGFloat rightX=MAX(leftX+CGRectGetWidth(actions)+12,CGRectGetMaxX(rootBounds)-CGRectGetWidth(captionFrame)-12);
+    CGFloat actionY=MIN(MAX(CGRectGetMinY(actionFrame),CGRectGetMinY(rootBounds)+150),CGRectGetMaxY(rootBounds)-CGRectGetHeight(actionFrame)-12);
+    CGFloat captionY=MIN(MAX(CGRectGetMinY(captionFrame),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12);
+    PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
+    PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
+    objc_setAssociatedObject(interactionRoot,&PTFYPLayoutRootKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static IMP PTOriginalFYPInteractionLayout=NULL;
+static void PTFYPInteractionLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalFYPInteractionLayout) ((void(*)(id,SEL))PTOriginalFYPInteractionLayout)(self,_cmd);
+    UIResponder *responder=(UIResponder *)self;
+    while (responder && ![responder isKindOfClass:UIViewController.class]) responder=responder.nextResponder;
+    if ([responder isKindOfClass:UIViewController.class]) PTApplyFYPLayout((UIViewController *)responder);
+}
+static void PTInstallFYPLayoutHook(void) {
+    if (!PTIsTargetTikTokBuild() || PTOriginalFYPInteractionLayout) return;
+    Class cls=objc_getClass("TTKFeedInteractionRootView");
+    SEL selector=@selector(layoutSubviews);
+    Method method=PTDirectMethod(cls,selector);
+    if (method && PTMethodHasSimpleSignature(method,'v')) {
+        PTOriginalFYPInteractionLayout=method_setImplementation(method,(IMP)PTFYPInteractionLayoutHook);
+        return;
+    }
+    Method inherited=class_getInstanceMethod(cls,selector);
+    if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTFYPInteractionLayoutHook,method_getTypeEncoding(inherited)))
+        PTOriginalFYPInteractionLayout=method_getImplementation(inherited);
 }
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
         if (PTIsTargetTikTokBuild()) {
+            PTInstallFYPLayoutHook();
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
                 if (![scene isKindOfClass:UIWindowScene.class]) continue;
                 if (scene.activationState!=UISceneActivationStateForegroundActive) continue;
@@ -1006,12 +1092,14 @@ static void PTInstallViewDidAppearHook(void) {
 %ctor {
     @autoreleasepool {
         PTInstallProfileBackgroundGateHooks();
+        PTInstallFYPLayoutHook();
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
         PTInstallViewDidAppearHook();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTInstallProfileBackgroundGateHooks();
+            PTInstallFYPLayoutHook();
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
             PTInstallSettingsEntryHooks();
@@ -1020,6 +1108,6 @@ static void PTInstallViewDidAppearHook(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
     }
 }
