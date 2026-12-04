@@ -24,4 +24,18 @@ The expanded Inbox host and profile banner behavior need on-device validation in
 
 A successful CI build is not an on-device test. Confirm profile-background UI-gate behavior separately; its device and server acceptance remain unverified.
 
-Maps, FYP overlays, region spoofing, local banner mockups, and unrelated utility features are absent.
+## FYP safety rollback and glass capsule
+
+The coordinate/text-based FYP rearrangement from `103da99` has been removed. `PTApplyFYPLayout` intentionally does nothing until an on-device hierarchy identifies the actual root, video, action-stack, and creator/caption containers for this build. This patch does **not** implement or claim a verified left action rail or right caption block. It leaves native FYP views, constraints, transforms, targets/actions, and accessibility unchanged. Fully quit and relaunch TikTok after replacing the injected dylib: the previous binary did not record original parents or constraints, so its live mutations cannot be safely repaired in place. Do not inject the old and new binaries together.
+
+The bottom capsule is a public-API ultra-thin blur/material approximation of Liquid Glass, not Apple's native Liquid Glass implementation. It attaches only to a real five-item `UITabBar` discovered through `UITabBarController`. The code copies the native standard and scroll-edge appearances and changes only their background/shadow properties, preserving native item styling. It does not move or resize the native bar or any tab item. A single non-interactive, accessibility-hidden backdrop provides the rounded capsule, subtle edge, and curved underline. Its height excludes the bottom safe area. Layout is reapplied after the actual tab-bar class's guarded `layoutSubviews` method, including size changes. An unknown/custom tab container is left native, rather than guessed from screen coordinates.
+
+Reduce Transparency restores native tab-bar styling instead of forcing an opaque glass substitute. Test this fallback as well as both light and dark modes. Native foreground colors are preserved; actual contrast and blur against TikTok's backing surfaces still require device inspection. If TikTok uses an opaque private background outside public tab-bar appearance control, capture its hierarchy instead of hiding arbitrary subviews.
+
+### Capture the missing hierarchy
+
+Open **Settings and privacy → TikTokTweak settings → Local layout diagnostics → Capture hierarchy in 10 seconds**. Dismiss the notice, return to the FYP, and keep TikTok foregrounded. After the one-shot capture, return to **View saved local diagnostics**. This reads a bounded local cache file; nothing is uploaded or synced. See [the diagnostic guide](docs/LOCAL_LAYOUT_DIAGNOSTICS.md) for scope and limitations.
+
+The left-rail implementation must wait for that evidence. A successful hosted build only verifies compilation/packaging. No exact-device acceptance test or after screenshot has been produced here. Use [the device checklist](docs/FYP_GLASS_DEVICE_TESTS.md) before treating the capsule or native FYP restoration as validated.
+
+Maps, region spoofing, local banner mockups, and unrelated utility features remain absent.

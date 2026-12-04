@@ -105,6 +105,9 @@ static Method PTDirectMethod(Class cls, SEL selector) {
     return result;
 }
 
+#import "PTLiquidGlassTabBar.h"
+#import "PTLayoutDiagnostics.h"
+
 static void PTInstallProfileBackgroundGateHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("ABTestCodeGen");
@@ -134,8 +137,7 @@ static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
 static char PTProfileWallpaperButtonKey;
 static char PTWallpaperPickerProfileKey;
-static char PTTabBarGlassKey;
-static char PTTabBarUnderlineKey;
+static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
 static BOOL PTViewIsInsideActiveInboxHost(UIView *view) {
@@ -410,6 +412,8 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)chooseProfileWallpaper;
 - (void)removeProfileWallpaper;
 - (void)profileWallpaperOpacityChanged:(UISlider *)sender;
+- (void)captureLayoutDiagnostics;
+- (void)viewLayoutDiagnostics;
 @end
 
 @interface PTManager : NSObject <PHPickerViewControllerDelegate>
@@ -445,18 +449,20 @@ static void PTRefreshInboxWallpaperViews(void) {
     if (nav && nav.viewControllers.firstObject!=self) [nav popViewControllerAnimated:YES];
     else [nav dismissViewControllerAnimated:YES completion:nil];
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return (section==1 || section==2) ? 3 : 1; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section==4 ? 2 : ((section==1 || section==2) ? 3 : 1); }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section==0) return @"TikTok profile background";
     if (section==1) return @"Inbox wallpaper";
     if (section==2) return @"Profile banner wallpaper";
+    if (section==4) return @"Local layout diagnostics";
     return @"Scope and use";
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section==0) return @"This switch changes two local TikTok UI gates only. TikTok controls account eligibility and whether a save is accepted.";
     if (section==1) return @"Inbox wallpaper is stored on this device and shown behind the main Inbox list in TikTok 47.6.0 build 476038. It is not uploaded or synced, and it does not change individual chat wallpapers.";
     if (section==2) return @"Profile banner wallpaper is stored on this device and shown behind your own profile banner area only. It is not uploaded or visible to other users. Use the slider to balance the image against banner text and controls.";
+    if (section==4) return @"FYP repositioning is disabled until real containers are verified. The capture runs once, 10 seconds after you request it. Return to the FYP before it runs. It records class names, layout geometry, and target/action selector names only. No captions, account data, images, upload, or sync. This captures all currently loaded views in foreground normal windows, including offscreen feed cells.";
     return @"Inbox and profile wallpapers are independent local display customizations. Removing either image restores that area to TikTok's normal appearance.";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -511,6 +517,11 @@ static void PTRefreshInboxWallpaperViews(void) {
         cell.textLabel.text=@"Remove profile banner wallpaper";
         cell.detailTextLabel.text=PTProfileWallpaperEnabled() ? @"Delete the locally saved image" : @"No wallpaper is currently selected";
         cell.textLabel.textColor=PTProfileWallpaperEnabled() ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
+    } else if (indexPath.section==4) {
+        cell.textLabel.text=indexPath.row==0 ? @"Capture hierarchy in 10 seconds" : @"View saved local diagnostics";
+        cell.detailTextLabel.text=indexPath.row==0 ? (PTLayoutCapturePending ? @"Capture already scheduled" : @"Tap, then return to the screen you want to inspect") : @"Read the saved file without uploading or syncing it";
+        cell.detailTextLabel.numberOfLines=0;
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     } else {
         cell.textLabel.text=@"Applies to your own profile and Inbox only";
         cell.detailTextLabel.text=@"These are local display customizations, not server-side TikTok settings.";
@@ -526,6 +537,46 @@ static void PTRefreshInboxWallpaperViews(void) {
     else if (indexPath.section==1 && indexPath.row==2 && PTInboxWallpaperEnabled()) [self removeInboxWallpaper];
     else if (indexPath.section==2 && indexPath.row==0) [self chooseProfileWallpaper];
     else if (indexPath.section==2 && indexPath.row==2 && PTProfileWallpaperEnabled()) [self removeProfileWallpaper];
+    else if (indexPath.section==4 && indexPath.row==0) [self captureLayoutDiagnostics];
+    else if (indexPath.section==4 && indexPath.row==1) [self viewLayoutDiagnostics];
+}
+- (void)captureLayoutDiagnostics {
+    if (PTLayoutCapturePending) return;
+    PTLayoutCapturePending=YES;
+    [self.tableView reloadData];
+    __weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(10*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        NSError *error=nil;
+        BOOL saved=PTCaptureLocalLayoutDiagnostics(&error);
+        PTLayoutCapturePending=NO;
+        if (weakSelf.isViewLoaded && weakSelf.view.window) {
+            [weakSelf.tableView reloadData];
+            if (!weakSelf.presentedViewController) {
+                UIAlertController *result=[UIAlertController alertControllerWithTitle:saved ? @"Local diagnostics saved" : @"Capture unavailable" message:saved ? @"Use View saved local diagnostics to read the file. No upload or sync was performed." : error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                [result addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [weakSelf presentViewController:result animated:YES completion:nil];
+            }
+        }
+    });
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Capture in 10 seconds" message:@"Dismiss this message, close settings, and open the FYP or other screen you want to inspect. The capture runs once and does not move controls. Return here afterward to view the locally saved file. Keep TikTok in the foreground." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)viewLayoutDiagnostics {
+    NSError *error=nil;
+    NSString *path=PTLocalLayoutDiagnosticsPath();
+    NSString *text=path.length ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&error] : nil;
+    UIViewController *viewer=[UIViewController new];
+    viewer.title=@"Local layout diagnostics";
+    UITextView *textView=[[UITextView alloc] initWithFrame:CGRectZero];
+    textView.editable=NO;
+    textView.selectable=YES;
+    textView.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    textView.backgroundColor=UIColor.systemBackgroundColor;
+    textView.textColor=UIColor.labelColor;
+    textView.text=text ?: error.localizedDescription ?: @"No capture saved yet.";
+    viewer.view=textView;
+    [self.navigationController pushViewController:viewer animated:YES];
 }
 - (void)chooseInboxWallpaper {
     if (!PTIsTargetTikTokBuild()) return;
@@ -885,135 +936,22 @@ static UIViewController *PTTop(void) {
     }
     return controller;
 }
-static void PTApplyLiquidGlassTabBar(UITabBar *tabBar) {
-    if (!tabBar || tabBar.hidden || !tabBar.window) return;
-    UITabBarAppearance *appearance=[[UITabBarAppearance alloc] init];
-    [appearance configureWithTransparentBackground];
-    appearance.backgroundEffect=nil;
-    appearance.backgroundColor=UIColor.clearColor;
-    appearance.shadowColor=UIColor.clearColor;
-    appearance.backgroundImage=nil;
-    appearance.shadowImage=nil;
-    tabBar.standardAppearance=appearance;
-    if (@available(iOS 15.0,*)) tabBar.scrollEdgeAppearance=appearance;
-    tabBar.translucent=YES;
-    tabBar.layer.borderWidth=0;
-    tabBar.layer.borderColor=UIColor.clearColor.CGColor;
-    UIVisualEffectView *glass=objc_getAssociatedObject(tabBar,&PTTabBarGlassKey);
-    if (!glass) {
-        glass=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];
-        glass.accessibilityIdentifier=@"TikTokTweakLiquidGlassTabBar";
-        glass.userInteractionEnabled=NO;
-        glass.clipsToBounds=YES;
-        glass.layer.cornerCurve=kCACornerCurveContinuous;
-        glass.layer.borderWidth=.7;
-        glass.layer.borderColor=[UIColor colorWithWhite:1 alpha:.30].CGColor;
-        objc_setAssociatedObject(tabBar,&PTTabBarGlassKey,glass,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (glass.superview!=tabBar) [tabBar insertSubview:glass atIndex:0];
-    CGFloat horizontalInset=14;
-    CGFloat verticalInset=4;
-    glass.frame=CGRectMake(horizontalInset,verticalInset,
-        MAX(0,CGRectGetWidth(tabBar.bounds)-horizontalInset*2),
-        MAX(0,CGRectGetHeight(tabBar.bounds)-verticalInset*2));
-    glass.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    CAShapeLayer *underline=objc_getAssociatedObject(tabBar,&PTTabBarUnderlineKey);
-    if (!underline) {
-        underline=[CAShapeLayer layer];
-        underline.fillColor=UIColor.clearColor.CGColor;
-        underline.strokeColor=[UIColor colorWithWhite:1 alpha:.78].CGColor;
-        underline.lineWidth=2.4;
-        underline.lineCap=kCALineCapRound;
-        underline.lineJoin=kCALineJoinRound;
-        objc_setAssociatedObject(tabBar,&PTTabBarUnderlineKey,underline,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [glass.layer addSublayer:underline];
-    }
-    CGFloat w=CGRectGetWidth(glass.bounds), h=CGRectGetHeight(glass.bounds);
-    UIBezierPath *path=[UIBezierPath bezierPath];
-    [path moveToPoint:CGPointMake(26,h-15)];
-    [path addCurveToPoint:CGPointMake(w-26,h-15)
-            controlPoint1:CGPointMake(w*.28,h-2)
-            controlPoint2:CGPointMake(w*.72,h-2)];
-    underline.frame=glass.bounds;
-    underline.path=path.CGPath;
-    [glass.layer addSublayer:underline];
-}
-static void PTApplyLiquidGlassTabBarsInView(UIView *view) {
-    if (!view) return;
-    if ([view isKindOfClass:UITabBar.class]) PTApplyLiquidGlassTabBar((UITabBar *)view);
-    for (UIView *subview in view.subviews) PTApplyLiquidGlassTabBarsInView(subview);
-}
-static BOOL PTFYPTextContains(NSString *text, NSArray<NSString *> *terms) {
-    NSString *lower=text.lowercaseString;
-    if (!lower.length) return NO;
-    for (NSString *term in terms) if ([lower containsString:term]) return YES;
-    return NO;
-}
-static BOOL PTViewTreeContainsForYou(UIView *view) {
-    if (!view) return NO;
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:@"for you"]) return YES;
-    for (UIView *subview in view.subviews) if (PTViewTreeContainsForYou(subview)) return YES;
-    return NO;
-}
-static BOOL PTIsFYPController(UIViewController *controller) {
-    if (!controller.isViewLoaded || !controller.view.window) return NO;
-    NSString *name=NSStringFromClass(controller.class).lowercaseString;
-    if ([name containsString:@"fyp"] || [name containsString:@"foryou"] ||
-        [name containsString:@"feed"] || [name containsString:@"recommend"]) return YES;
-    return PTViewTreeContainsForYou(controller.view);
-}
-static void PTCollectFYPViews(UIView *view, NSMutableArray<UIView *> *result) {
-    if (!view || [view isKindOfClass:UITabBar.class]) return;
-    if (view!=view.window && (view.accessibilityLabel.length || [view isKindOfClass:UIControl.class] ||
-        [view isKindOfClass:UILabel.class] || [view isKindOfClass:UIImageView.class])) [result addObject:view];
-    for (UIView *subview in view.subviews) PTCollectFYPViews(subview,result);
-}
-static void PTMoveFYPViewToRoot(UIView *view, UIView *root, CGRect frame) {
-    if (view.superview!=root) {
-        [view removeFromSuperview];
-        [root addSubview:view];
-    }
-    view.frame=frame;
-}
+// The actual FYP containers are not yet verified on build 476038.
+// Fail closed: never select/reparent controls by text, class-name fragments, or geometry.
+// A cold app restart is required to undo mutations made by the previous binary.
 static void PTApplyFYPLayout(UIViewController *controller) {
-    if (!PTIsTargetTikTokBuild() || !PTIsFYPController(controller)) return;
-    UIView *root=controller.view;
-    CGFloat width=CGRectGetWidth(root.bounds), height=CGRectGetHeight(root.bounds);
-    if (width<280 || height<500) return;
-    NSMutableArray<UIView *> *views=[NSMutableArray array];
-    PTCollectFYPViews(root,views);
-    NSArray *actionTerms=@[@"like",@"comment",@"save",@"favorite",@"favourite",@"share",@"repost",@"bookmark",@"follow"];
-    NSArray *creatorTerms=@[@"profile",@"avatar",@"creator",@"username",@"follow"];
-    for (UIView *view in views) {
-        if (view==root || view.hidden || view.alpha<.05 || [view isKindOfClass:UITabBar.class]) continue;
-        CGRect frame=[view convertRect:view.bounds toView:root];
-        NSString *label=view.accessibilityLabel ?: @"";
-        NSString *title=[view isKindOfClass:UIButton.class] ? ((UIButton *)view).currentTitle : @"";
-        BOOL semanticAction=PTFYPTextContains(label,actionTerms) || PTFYPTextContains(title,actionTerms);
-        BOOL rightRail=CGRectGetMinX(frame)>width*.62 && CGRectGetMinY(frame)>height*.18 && CGRectGetMaxY(frame)<height*.88;
-        if ([view isKindOfClass:UIControl.class] &&
-            ((semanticAction && CGRectGetMinY(frame)>height*.25) || rightRail)) {
-            frame.origin.x=16;
-            PTMoveFYPViewToRoot(view,root,frame);
-            continue;
-        }
-        BOOL creatorLabel=[view isKindOfClass:UILabel.class] && CGRectGetMinY(frame)>height*.66 &&
-            CGRectGetWidth(frame)<width*.92;
-        BOOL creatorImage=[view isKindOfClass:UIImageView.class] && CGRectGetMinY(frame)>height*.62 &&
-            CGRectGetWidth(frame)<=150 && CGRectGetHeight(frame)<=150;
-        if (creatorLabel || creatorImage || PTFYPTextContains(label,creatorTerms)) {
-            frame.origin.x=MAX(16,width-CGRectGetWidth(frame)-18);
-            PTMoveFYPViewToRoot(view,root,frame);
-        }
-    }
+    (void)controller;
 }
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
         if (PTIsTargetTikTokBuild()) {
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
                 if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                if (scene.activationState!=UISceneActivationStateForegroundActive) continue;
+                NSHashTable *visited=[NSHashTable weakObjectsHashTable];
                 for (UIWindow *window in ((UIWindowScene *)scene).windows)
-                    if (window.windowLevel==UIWindowLevelNormal) PTApplyLiquidGlassTabBarsInView(window);
+                    if (window.windowLevel==UIWindowLevelNormal)
+                        PTApplyLiquidGlassTabBarsForController(window.rootViewController,visited);
             }
         }
         PTApplyFYPLayout(PTTop());
@@ -1049,6 +987,9 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
             PTInstallSettingsEntryHooks();
+            PTRefresh();
+        }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
