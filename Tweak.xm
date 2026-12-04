@@ -123,6 +123,7 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 static char PTInboxWallpaperViewKey;
 static char PTInboxWallpaperPathKey;
 static char PTInboxWallpaperHostKey;
+static char PTInboxWallpaperActiveHostKey;
 static char PTInboxOriginalSurfaceColorKey;
 static char PTInboxOriginalBackgroundConfigurationKey;
 static char PTInboxOriginalEffectKey;
@@ -132,6 +133,14 @@ static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
 static char PTProfileWallpaperButtonKey;
 static char PTWallpaperPickerProfileKey;
+static IMP PTOriginalTableCellLayout=NULL;
+static IMP PTOriginalCollectionCellLayout=NULL;
+static BOOL PTViewIsInsideActiveInboxHost(UIView *view) {
+    for (UIView *candidate=view; candidate; candidate=candidate.superview) {
+        if ([objc_getAssociatedObject(candidate,&PTInboxWallpaperActiveHostKey) boolValue]) return YES;
+    }
+    return NO;
+}
 static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
     if (!view) return;
     if ([view isKindOfClass:UITabBar.class]) return;
@@ -188,15 +197,18 @@ static void PTApplyInboxWallpaper(UIViewController *controller) {
     if (!host) return;
     UIView *oldHost=objc_getAssociatedObject(controller,&PTInboxWallpaperHostKey);
     if (oldHost && oldHost!=host) {
+        objc_setAssociatedObject(oldHost,&PTInboxWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         PTSetScrollSurfaces(oldHost,NO);
         UIImageView *oldWallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
         [oldWallpaper removeFromSuperview];
     }
     objc_setAssociatedObject(controller,&PTInboxWallpaperHostKey,host,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@(PTInboxWallpaperEnabled()),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     PTInstallInboxWallpaperButton(controller);
     UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
     if (!PTInboxWallpaperEnabled()) {
         wallpaper.hidden=YES;
+        objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         PTSetScrollSurfaces(host,NO);
         PTInstallInboxWallpaperButton(controller);
         return;
@@ -296,10 +308,24 @@ static void PTInboxViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalInboxViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalInboxViewDidLayoutSubviews)(self,_cmd);
     PTApplyInboxWallpaper((UIViewController *)self);
 }
+static void PTTableCellLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalTableCellLayout) ((void(*)(id,SEL))PTOriginalTableCellLayout)(self,_cmd);
+    if (PTViewIsInsideActiveInboxHost((UIView *)self)) PTSetScrollSurfaces((UIView *)self,YES);
+}
+static void PTCollectionCellLayoutHook(id self, SEL _cmd) {
+    if (PTOriginalCollectionCellLayout) ((void(*)(id,SEL))PTOriginalCollectionCellLayout)(self,_cmd);
+    if (PTViewIsInsideActiveInboxHost((UIView *)self)) PTSetScrollSurfaces((UIView *)self,YES);
+}
 static void PTInstallInboxWallpaperHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("TTKInboxWidgetViewController");
     if (!cls) return;
+    Method tableCellLayout=class_getInstanceMethod(UITableViewCell.class,@selector(layoutSubviews));
+    if (tableCellLayout && !PTOriginalTableCellLayout)
+        PTOriginalTableCellLayout=method_setImplementation(tableCellLayout,(IMP)PTTableCellLayoutHook);
+    Method collectionCellLayout=class_getInstanceMethod(UICollectionViewCell.class,@selector(layoutSubviews));
+    if (collectionCellLayout && !PTOriginalCollectionCellLayout)
+        PTOriginalCollectionCellLayout=method_setImplementation(collectionCellLayout,(IMP)PTCollectionCellLayoutHook);
     SEL loadSelector=@selector(viewDidLoad);
     SEL appearSelector=@selector(viewDidAppear:);
     SEL layoutSelector=@selector(viewDidLayoutSubviews);
