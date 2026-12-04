@@ -597,8 +597,9 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)applyFYPLayoutNow {
     if (!PTFYPLayoutEnabled()) return;
     NSUInteger applied=PTApplyFYPLayoutToVisibleRoots();
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:applied ? @"FYP layout applied" : @"FYP containers not found"
-        message:applied ? [NSString stringWithFormat:@"Applied to %lu verified live FYP container%@. Return to the FYP to see the left actions and right creator/caption layout.",(unsigned long)applied,applied==1 ? @"" : @"s"] : @"Open the For You feed, wait for a video to settle, and tap Apply FYP layout now again. No native video or content was changed.",preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:(applied ? @"FYP layout applied" : @"FYP containers not found")
+        message:(applied ? [NSString stringWithFormat:@"Applied to %lu verified live FYP container%@. Return to the FYP to see the left actions and right creator/caption layout.",(unsigned long)applied,applied==1 ? @"" : @"s"] : @"Open the For You feed, wait for a video to settle, and tap Apply FYP layout now again. No native video or content was changed.")
+        preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
