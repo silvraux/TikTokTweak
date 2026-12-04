@@ -2,6 +2,7 @@
 #import <PhotosUI/PhotosUI.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
 #import <stdlib.h>
 
 static NSString * const PTGatePreferenceKey = @"pt_profile_bg_gate";
@@ -134,6 +135,8 @@ static char PTProfileWallpaperHostKey;
 static char PTProfileWallpaperButtonKey;
 static char PTWallpaperPickerProfileKey;
 static char PTTabBarAccentLineKey;
+static char PTTabBarGlassKey;
+static char PTTabBarUnderlineKey;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
 static BOOL PTViewIsInsideActiveInboxHost(UIView *view) {
@@ -887,8 +890,8 @@ static void PTApplyLiquidGlassTabBar(UITabBar *tabBar) {
     if (!tabBar || tabBar.hidden || !tabBar.window) return;
     UITabBarAppearance *appearance=[[UITabBarAppearance alloc] init];
     [appearance configureWithTransparentBackground];
-    appearance.backgroundEffect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
-    appearance.backgroundColor=[UIColor colorWithWhite:1 alpha:.06];
+    appearance.backgroundEffect=nil;
+    appearance.backgroundColor=UIColor.clearColor;
     appearance.shadowColor=UIColor.clearColor;
     appearance.backgroundImage=nil;
     appearance.shadowImage=nil;
@@ -897,29 +900,118 @@ static void PTApplyLiquidGlassTabBar(UITabBar *tabBar) {
     tabBar.translucent=YES;
     tabBar.layer.borderWidth=0;
     tabBar.layer.borderColor=UIColor.clearColor.CGColor;
-    UIView *line=objc_getAssociatedObject(tabBar,&PTTabBarAccentLineKey);
-    if (!line) {
-        line=[UIView new];
-        line.accessibilityIdentifier=@"TikTokTweakTabBarAccentLine";
-        line.userInteractionEnabled=NO;
-        line.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-            return traits.userInterfaceStyle==UIUserInterfaceStyleDark ?
-                [UIColor colorWithWhite:1 alpha:.62] : [UIColor colorWithWhite:0 alpha:.28];
-        }];
-        line.layer.cornerRadius=1;
-        objc_setAssociatedObject(tabBar,&PTTabBarAccentLineKey,line,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIVisualEffectView *glass=objc_getAssociatedObject(tabBar,&PTTabBarGlassKey);
+    if (!glass) {
+        glass=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];
+        glass.accessibilityIdentifier=@"TikTokTweakLiquidGlassTabBar";
+        glass.userInteractionEnabled=NO;
+        glass.clipsToBounds=YES;
+        glass.layer.cornerCurve=kCACornerCurveContinuous;
+        glass.layer.borderWidth=.7;
+        glass.layer.borderColor=[UIColor colorWithWhite:1 alpha:.30].CGColor;
+        objc_setAssociatedObject(tabBar,&PTTabBarGlassKey,glass,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (line.superview!=tabBar) [tabBar addSubview:line];
-    CGFloat horizontalInset=24;
-    CGFloat height=2;
-    line.frame=CGRectMake(horizontalInset,1,MAX(0,CGRectGetWidth(tabBar.bounds)-horizontalInset*2),height);
-    line.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleBottomMargin;
-    [tabBar bringSubviewToFront:line];
+    if (glass.superview!=tabBar) [tabBar insertSubview:glass atIndex:0];
+    CGFloat horizontalInset=14;
+    CGFloat verticalInset=4;
+    glass.frame=CGRectMake(horizontalInset,verticalInset,
+        MAX(0,CGRectGetWidth(tabBar.bounds)-horizontalInset*2),
+        MAX(0,CGRectGetHeight(tabBar.bounds)-verticalInset*2));
+    glass.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    CAShapeLayer *underline=objc_getAssociatedObject(tabBar,&PTTabBarUnderlineKey);
+    if (!underline) {
+        underline=[CAShapeLayer layer];
+        underline.fillColor=UIColor.clearColor.CGColor;
+        underline.strokeColor=[UIColor colorWithWhite:1 alpha:.78].CGColor;
+        underline.lineWidth=2.4;
+        underline.lineCap=kCALineCapRound;
+        underline.lineJoin=kCALineJoinRound;
+        objc_setAssociatedObject(tabBar,&PTTabBarUnderlineKey,underline,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [glass.layer addSublayer:underline];
+    }
+    CGFloat w=CGRectGetWidth(glass.bounds), h=CGRectGetHeight(glass.bounds);
+    UIBezierPath *path=[UIBezierPath bezierPath];
+    [path moveToPoint:CGPointMake(26,h-15)];
+    [path addCurveToPoint:CGPointMake(w-26,h-15)
+            controlPoint1:CGPointMake(w*.28,h-2)
+            controlPoint2:CGPointMake(w*.72,h-2)];
+    underline.frame=glass.bounds;
+    underline.path=path.CGPath;
+    [glass.layer addSublayer:underline];
 }
 static void PTApplyLiquidGlassTabBarsInView(UIView *view) {
     if (!view) return;
     if ([view isKindOfClass:UITabBar.class]) PTApplyLiquidGlassTabBar((UITabBar *)view);
     for (UIView *subview in view.subviews) PTApplyLiquidGlassTabBarsInView(subview);
+}
+static BOOL PTFYPTextContains(NSString *text, NSArray<NSString *> *terms) {
+    NSString *lower=text.lowercaseString;
+    if (!lower.length) return NO;
+    for (NSString *term in terms) if ([lower containsString:term]) return YES;
+    return NO;
+}
+static BOOL PTIsFYPController(UIViewController *controller) {
+    if (!controller.isViewLoaded || !controller.view.window) return NO;
+    NSString *name=NSStringFromClass(controller.class).lowercaseString;
+    if ([name containsString:@"fyp"] || [name containsString:@"foryou"] ||
+        [name containsString:@"feed"] || [name containsString:@"recommend"]) return YES;
+    __block BOOL hasForYou=NO;
+    __block void (^scan)(UIView *);
+    scan=^(UIView *view) {
+        if (hasForYou) return;
+        if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:@"for you"]) {
+            hasForYou=YES;
+            return;
+        }
+        for (UIView *subview in view.subviews) scan(subview);
+    };
+    scan(controller.view);
+    return hasForYou;
+}
+static void PTCollectFYPViews(UIView *view, NSMutableArray<UIView *> *result) {
+    if (!view || [view isKindOfClass:UITabBar.class]) return;
+    if (view!=view.window && (view.accessibilityLabel.length || [view isKindOfClass:UIControl.class] ||
+        [view isKindOfClass:UILabel.class] || [view isKindOfClass:UIImageView.class])) [result addObject:view];
+    for (UIView *subview in view.subviews) PTCollectFYPViews(subview,result);
+}
+static void PTMoveFYPViewToRoot(UIView *view, UIView *root, CGRect frame) {
+    if (view.superview!=root) {
+        [view removeFromSuperview];
+        [root addSubview:view];
+    }
+    view.frame=frame;
+}
+static void PTApplyFYPLayout(UIViewController *controller) {
+    if (!PTIsTargetTikTokBuild() || !PTIsFYPController(controller)) return;
+    UIView *root=controller.view;
+    CGFloat width=CGRectGetWidth(root.bounds), height=CGRectGetHeight(root.bounds);
+    if (width<280 || height<500) return;
+    NSMutableArray<UIView *> *views=[NSMutableArray array];
+    PTCollectFYPViews(root,views);
+    NSArray *actionTerms=@[@"like",@"comment",@"save",@"favorite",@"favourite",@"share",@"repost",@"bookmark",@"follow"];
+    NSArray *creatorTerms=@[@"profile",@"avatar",@"creator",@"username",@"follow"];
+    for (UIView *view in views) {
+        if (view==root || view.hidden || view.alpha<.05 || [view isKindOfClass:UITabBar.class]) continue;
+        CGRect frame=[view convertRect:view.bounds toView:root];
+        NSString *label=view.accessibilityLabel ?: @"";
+        NSString *title=[view isKindOfClass:UIButton.class] ? ((UIButton *)view).currentTitle : @"";
+        BOOL semanticAction=PTFYPTextContains(label,actionTerms) || PTFYPTextContains(title,actionTerms);
+        BOOL rightRail=CGRectGetMinX(frame)>width*.62 && CGRectGetMinY(frame)>height*.18 && CGRectGetMaxY(frame)<height*.88;
+        if ([view isKindOfClass:UIControl.class] &&
+            ((semanticAction && CGRectGetMinY(frame)>height*.25) || rightRail)) {
+            frame.origin.x=16;
+            PTMoveFYPViewToRoot(view,root,frame);
+            continue;
+        }
+        BOOL creatorLabel=[view isKindOfClass:UILabel.class] && CGRectGetMinY(frame)>height*.66 &&
+            CGRectGetWidth(frame)<width*.92;
+        BOOL creatorImage=[view isKindOfClass:UIImageView.class] && CGRectGetMinY(frame)>height*.62 &&
+            CGRectGetWidth(frame)<=150 && CGRectGetHeight(frame)<=150;
+        if (creatorLabel || creatorImage || PTFYPTextContains(label,creatorTerms)) {
+            frame.origin.x=MAX(16,width-CGRectGetWidth(frame)-18);
+            PTMoveFYPViewToRoot(view,root,frame);
+        }
+    }
 }
 static void PTRefresh(void) {
     dispatch_async(dispatch_get_main_queue(),^{
@@ -930,6 +1022,7 @@ static void PTRefresh(void) {
                     if (window.windowLevel==UIWindowLevelNormal) PTApplyLiquidGlassTabBarsInView(window);
             }
         }
+        PTApplyFYPLayout(PTTop());
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
