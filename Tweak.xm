@@ -1198,12 +1198,6 @@ static UIView *PTFindViewOfRuntimeClass(UIView *view, NSString *className) {
     }
     return nil;
 }
-static BOOL PTHasExactAncestorClass(UIView *view, NSString *className) {
-    Class target=objc_getClass(className.UTF8String);
-    for (UIView *candidate=view.superview; candidate; candidate=candidate.superview)
-        if (target && [candidate isKindOfClass:target]) return YES;
-    return NO;
-}
 static BOOL PTIsFYPInteractionStack(UIView *view) {
     NSString *className=NSStringFromClass(view.class);
     return [className isEqualToString:@"TTKFeedInteractionStackView"] ||
@@ -1218,8 +1212,9 @@ static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTr
 static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled() || !interactionRoot || !interactionRoot.window) return NO;
     UIView *main=PTFindExactDescendant(interactionRoot,@"TTKFeedInteractionMainView");
-    // The capture showed this root directly inside AWEFeedViewCell; this prevents Inbox/Profile/Settings views from matching.
-    if (!main || !PTHasExactAncestorClass(interactionRoot,@"AWEFeedViewCell")) return NO;
+    // Apply to the same verified interaction-root structure in organic FYP and ads.
+    // The exact root/main/stack markers are the scope gate; no coordinate or ad-name heuristic is used.
+    if (!main) return NO;
     UIView *actions=nil, *creatorAndCaption=nil;
     NSMutableArray *pending=[NSMutableArray arrayWithObject:main];
     while (pending.count) {
