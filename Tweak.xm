@@ -67,6 +67,7 @@ static UIView *PTProfileWallpaperHostView(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
 static void PTInstallSettingsEntryHooks(void);
+static void PTInstallProfileMenuLongPress(void);
 
 static void PTShowWelcomeBanner(void) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:PTWelcomeShownKey]) return;
@@ -221,6 +222,7 @@ static char PTProfileWallpaperViewKey;
 static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
 static char PTWallpaperPickerProfileKey;
+static char PTProfileMenuLongPressKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
@@ -629,6 +631,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)startSettingsProbe;
 - (void)probeSettingsMenus;
 - (void)refreshForSettingsController:(UIViewController *)controller;
+- (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
 - (BOOL)installAnchoredFallbackForPage:(UIView *)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
@@ -988,6 +991,9 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     }
     return self;
 }
+- (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state==UIGestureRecognizerStateBegan) [self openSettings];
+}
 - (void)startSettingsProbe {
     if (self.settingsProbeTimer) return;
     self.settingsProbeTimer=[NSTimer scheduledTimerWithTimeInterval:.5 target:self selector:@selector(probeSettingsMenus) userInfo:nil repeats:YES];
@@ -1078,25 +1084,8 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     return YES;
 }
 - (void)refreshForSettingsController:(UIViewController *)controller {
-    UIView *page=controller.viewIfLoaded;
-    if (!page || ![self isSettingsController:controller]) return;
-    UITableView *table=PTFindSettingsTableView(page);
-    if (table) {
-        PTSettingsTableProxy *proxy=objc_getAssociatedObject(table,&PTSettingsTableProxyKey);
-        if (!proxy || table.dataSource!=proxy || table.delegate!=proxy) {
-            [proxy restore];
-            proxy=[PTSettingsTableProxy new];
-            proxy.tableView=table;
-            [proxy install];
-            [self.settingsEntry removeFromSuperview];
-            return;
-        } else {
-            [self.settingsEntry removeFromSuperview];
-            return;
-        }
-    }
-    // Never fall back to a coordinate overlay on the settings page. A missing
-    // table mapping must leave TikTok's native settings layout unchanged.
+    // FireTok is intentionally not injected into TikTok's Settings and privacy
+    // table. It is opened only by the guarded profile-menu long press.
     [self.settingsEntry removeFromSuperview];
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
@@ -1126,6 +1115,37 @@ static void PTInstallSettingsEntryHooks(void) {
     Method method=PTDirectMethod(cls,@selector(viewDidAppear:));
     if (method && PTMethodHasVoidBoolArgumentSignature(method))
         PTOriginalSettingsViewDidAppear=method_setImplementation(method,(IMP)PTSettingsViewDidAppearHook);
+}
+
+static UIControl *PTFindProfileMenuControl(UIView *view, UIView *root) {
+    if (!view || view.hidden || view.alpha<.05) return nil;
+    UIControl *best=nil;
+    if ([view isKindOfClass:UIControl.class]) {
+        NSString *marker=[NSString stringWithFormat:@"%@ %@ %@",NSStringFromClass(view.class),view.accessibilityIdentifier ?: @"",view.accessibilityLabel ?: @""].lowercaseString;
+        CGRect frame=[view convertRect:view.bounds toView:root];
+        BOOL semantic=[marker containsString:@"menu"] || [marker containsString:@"more"] || [marker containsString:@"options"];
+        BOOL topRight=CGRectGetMinY(frame)<=CGRectGetHeight(root.bounds)*.35 && CGRectGetMinX(frame)>=CGRectGetWidth(root.bounds)*.55;
+        BOOL usable=CGRectGetWidth(frame)>=24 && CGRectGetWidth(frame)<=88 && CGRectGetHeight(frame)>=24 && CGRectGetHeight(frame)<=88;
+        if (semantic && topRight && usable) best=(UIControl *)view;
+    }
+    for (UIView *subview in view.subviews) {
+        UIControl *candidate=PTFindProfileMenuControl(subview,root);
+        if (candidate) best=candidate;
+    }
+    return best;
+}
+
+static void PTInstallProfileMenuLongPress(void) {
+    if (!PTIsTargetTikTokBuild()) return;
+    UIViewController *top=PTTop();
+    if (![top isKindOfClass:objc_getClass("TTKProfileHomeViewController")] || !top.isViewLoaded || !top.view.window) return;
+    UIControl *menu=PTFindProfileMenuControl(top.view,top.view);
+    if (!menu || objc_getAssociatedObject(menu,&PTProfileMenuLongPressKey)) return;
+    UILongPressGestureRecognizer *gesture=[[UILongPressGestureRecognizer alloc] initWithTarget:PTManager.shared action:@selector(profileMenuLongPressed:)];
+    gesture.minimumPressDuration=.70;
+    gesture.cancelsTouchesInView=YES;
+    [menu addGestureRecognizer:gesture];
+    objc_setAssociatedObject(menu,&PTProfileMenuLongPressKey,gesture,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static UIWindow *PTWindow(void) {
@@ -1523,6 +1543,7 @@ static void PTRefresh(void) {
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
         PTInstallSettingsEntryHooks();
+        PTInstallProfileMenuLongPress();
         [PTManager.shared startSettingsProbe];
         [PTManager.shared refresh];
         PTRefreshInboxWallpaperViews();
@@ -1536,6 +1557,7 @@ static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     PTInstallInboxWallpaperHooks();
     PTInstallProfileWallpaperHooks();
     PTInstallSettingsEntryHooks();
+    PTInstallProfileMenuLongPress();
     PTRefresh();
 }
 static void PTInstallViewDidAppearHook(void) {
@@ -1558,11 +1580,12 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
             PTInstallSettingsEntryHooks();
+            PTInstallProfileMenuLongPress();
             PTRefresh();
         }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTRefresh(); });
     }
 }
