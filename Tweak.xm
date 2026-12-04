@@ -60,8 +60,6 @@ static UIViewController *PTTop(void);
 static void PTPresentDiagnosticsResult(BOOL saved, NSError *error);
 static NSUInteger PTApplyFYPLayoutToVisibleRoots(void);
 static void PTRefreshInboxWallpaperViews(void);
-static void PTInstallInboxWallpaperButton(UIViewController *controller);
-static void PTInstallProfileWallpaperButton(UIViewController *controller);
 static UIView *PTInboxWallpaperHostView(UIViewController *controller);
 static UIView *PTProfileWallpaperHostView(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
@@ -188,11 +186,9 @@ static char PTInboxWallpaperActiveHostKey;
 static char PTInboxOriginalSurfaceColorKey;
 static char PTInboxOriginalBackgroundConfigurationKey;
 static char PTInboxOriginalEffectKey;
-static char PTInboxWallpaperButtonKey;
 static char PTProfileWallpaperViewKey;
 static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
-static char PTProfileWallpaperButtonKey;
 static char PTWallpaperPickerProfileKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
@@ -393,13 +389,11 @@ static void PTApplyInboxWallpaper(UIViewController *controller) {
     }
     objc_setAssociatedObject(controller,&PTInboxWallpaperHostKey,host,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@(PTInboxWallpaperEnabled()),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    PTInstallInboxWallpaperButton(controller);
     UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
     if (!PTInboxWallpaperEnabled()) {
         wallpaper.hidden=YES;
         objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         PTSetScrollSurfaces(host,NO);
-        PTInstallInboxWallpaperButton(controller);
         return;
     }
     NSString *path=PTInboxWallpaperPath();
@@ -425,7 +419,6 @@ static void PTApplyInboxWallpaper(UIViewController *controller) {
     if (wallpaper.superview!=host) [host insertSubview:wallpaper atIndex:0];
     else if (host.subviews.firstObject!=wallpaper) [host sendSubviewToBack:wallpaper];
     PTSetScrollSurfaces(host,YES);
-    PTInstallInboxWallpaperButton(controller);
 }
 
 static void PTApplyProfileWallpaper(UIViewController *controller) {
@@ -435,8 +428,6 @@ static void PTApplyProfileWallpaper(UIViewController *controller) {
     if (!controller.view.window) {
         UIImageView *inactiveWallpaper=objc_getAssociatedObject(controller,&PTProfileWallpaperViewKey);
         inactiveWallpaper.hidden=YES;
-        UIButton *inactiveButton=objc_getAssociatedObject(controller,&PTProfileWallpaperButtonKey);
-        inactiveButton.hidden=YES;
         UIView *inactiveHost=objc_getAssociatedObject(controller,&PTProfileWallpaperHostKey);
         if (inactiveHost) PTSetScrollSurfaces(inactiveHost,NO);
         return;
@@ -444,14 +435,10 @@ static void PTApplyProfileWallpaper(UIViewController *controller) {
     UIView *oldHost=objc_getAssociatedObject(controller,&PTProfileWallpaperHostKey);
     if (oldHost && oldHost!=host) PTSetScrollSurfaces(oldHost,NO);
     objc_setAssociatedObject(controller,&PTProfileWallpaperHostKey,host,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    PTInstallProfileWallpaperButton(controller);
     UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTProfileWallpaperViewKey);
     if (!PTProfileWallpaperEnabled()) {
         wallpaper.hidden=YES;
-        UIButton *button=objc_getAssociatedObject(controller,&PTProfileWallpaperButtonKey);
-        button.hidden=YES;
         PTSetScrollSurfaces(host,NO);
-        PTInstallProfileWallpaperButton(controller);
         return;
     }
     NSString *path=PTProfileWallpaperPath();
@@ -477,7 +464,6 @@ static void PTApplyProfileWallpaper(UIViewController *controller) {
     if (wallpaper.superview!=host) [host insertSubview:wallpaper atIndex:0];
     else if (host.subviews.firstObject!=wallpaper) [host sendSubviewToBack:wallpaper];
     PTSetScrollSurfaces(host,YES);
-    PTInstallProfileWallpaperButton(controller);
 }
 
 static IMP PTOriginalInboxViewDidLoad=NULL;
@@ -603,19 +589,12 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)applyFYPLayoutNow;
 @end
 
-@interface PTManager : NSObject <PHPickerViewControllerDelegate>
+@interface PTManager : NSObject
 @property(nonatomic,strong) UIButton *settingsEntry;
-@property(nonatomic,weak) UIViewController *inboxPresenter;
-@property(nonatomic,weak) UIViewController *profilePresenter;
 + (instancetype)shared;
 - (void)openSettings;
 - (void)refresh;
 - (void)refreshForSettingsController:(UIViewController *)controller;
-- (void)showInboxWallpaperActions:(UIButton *)sender;
-- (void)openInboxWallpaperPickerFromController:(UIViewController *)controller;
-- (void)showProfileWallpaperActions:(UIButton *)sender;
-- (void)openProfileWallpaperPickerFromController:(UIViewController *)controller;
-- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
@@ -891,73 +870,6 @@ static void PTRefreshInboxWallpaperViews(void) {
 }
 @end
 
-static void PTInstallInboxWallpaperButton(UIViewController *controller) {
-    if (!controller.isViewLoaded || ![NSStringFromClass(controller.class) isEqualToString:@"TTKInboxWidgetViewController"]) return;
-    UIView *root=PTInboxWallpaperHostView(controller);
-    UIButton *button=objc_getAssociatedObject(controller,&PTInboxWallpaperButtonKey);
-    if (!button) {
-        button=[UIButton buttonWithType:UIButtonTypeSystem];
-        button.accessibilityIdentifier=@"TikTokTweakInboxWallpaperButton";
-        button.accessibilityLabel=@"Inbox wallpaper options";
-        UIButtonConfiguration *configuration=[UIButtonConfiguration filledButtonConfiguration];
-        configuration.image=[UIImage systemImageNamed:@"photo"];
-        configuration.baseForegroundColor=UIColor.whiteColor;
-        configuration.baseBackgroundColor=[UIColor colorWithWhite:0 alpha:.58];
-        configuration.contentInsets=NSDirectionalEdgeInsetsMake(0,0,0,0);
-        button.configuration=configuration;
-        button.layer.cornerRadius=18;
-        button.clipsToBounds=YES;
-        [button addTarget:PTManager.shared action:@selector(showInboxWallpaperActions:) forControlEvents:UIControlEventTouchUpInside];
-        objc_setAssociatedObject(controller,&PTInboxWallpaperButtonKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    PTManager.shared.inboxPresenter=controller;
-    if (button.superview!=root) [root addSubview:button];
-    CGFloat size=36;
-    CGFloat x=MAX(12,CGRectGetWidth(root.bounds)-94);
-    CGFloat y=root.safeAreaInsets.top+8;
-    CGRect frame=CGRectMake(x,y,size,size);
-    if (!CGRectEqualToRect(button.frame,frame)) button.frame=frame;
-    button.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleBottomMargin;
-    if (root.subviews.lastObject!=button) [root bringSubviewToFront:button];
-}
-
-static void PTInstallProfileWallpaperButton(UIViewController *controller) {
-    if (!controller.isViewLoaded || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"]) return;
-    UIView *banner=PTProfileWallpaperHostView(controller);
-    UIView *root=controller.view;
-    if (!banner || !root) return;
-    UIButton *button=objc_getAssociatedObject(controller,&PTProfileWallpaperButtonKey);
-    if (!button) {
-        button=[UIButton buttonWithType:UIButtonTypeSystem];
-        button.accessibilityIdentifier=@"TikTokTweakProfileBannerWallpaperButton";
-        button.accessibilityLabel=@"Profile banner wallpaper options";
-        UIButtonConfiguration *configuration=[UIButtonConfiguration filledButtonConfiguration];
-        configuration.image=[UIImage systemImageNamed:@"photo"];
-        configuration.baseForegroundColor=UIColor.whiteColor;
-        configuration.baseBackgroundColor=[UIColor colorWithWhite:0 alpha:.58];
-        configuration.contentInsets=NSDirectionalEdgeInsetsMake(0,0,0,0);
-        button.configuration=configuration;
-        button.layer.cornerRadius=18;
-        button.clipsToBounds=YES;
-        [button addTarget:PTManager.shared action:@selector(showProfileWallpaperActions:) forControlEvents:UIControlEventTouchUpInside];
-        objc_setAssociatedObject(controller,&PTProfileWallpaperButtonKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    button.hidden=NO;
-    PTManager.shared.profilePresenter=controller;
-    if (button.superview!=root) [root addSubview:button];
-    CGFloat size=36;
-    CGRect bannerFrame=[banner convertRect:banner.bounds toView:root];
-    CGFloat leftEdge=CGRectGetMinX(root.bounds)+root.safeAreaInsets.left+12;
-    CGFloat x=MAX(leftEdge,MIN(CGRectGetMaxX(root.bounds)-root.safeAreaInsets.right-size-12,
-        CGRectGetMinX(bannerFrame)+12));
-    CGFloat y=MIN(CGRectGetMaxY(bannerFrame)-size-12,CGRectGetMaxY(root.bounds)-root.safeAreaInsets.bottom-size-12);
-    y=MAX(root.safeAreaInsets.top+8,y);
-    CGRect frame=CGRectMake(x,y,size,size);
-    if (!CGRectEqualToRect(button.frame,frame)) button.frame=frame;
-    button.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleBottomMargin;
-    if (root.subviews.lastObject!=button) [root bringSubviewToFront:button];
-}
-
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
 - (void)openSettings {
@@ -1009,91 +921,6 @@ static void PTInstallProfileWallpaperButton(UIViewController *controller) {
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
     return controller && [NSStringFromClass(controller.class) isEqualToString:@"TTKSettingsViewController"];
-}
-- (void)showInboxWallpaperActions:(UIButton *)sender {
-    UIResponder *responder=sender;
-    while (responder && ![responder isKindOfClass:UIViewController.class]) responder=responder.nextResponder;
-    if ([responder isKindOfClass:UIViewController.class]) self.inboxPresenter=(UIViewController *)responder;
-    UIViewController *presenter=self.inboxPresenter;
-    if (!presenter) return;
-    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:@"Inbox wallpaper" message:@"Choose a photo to show behind the Inbox on this device." preferredStyle:UIAlertControllerStyleActionSheet];
-    NSString *chooseTitle=PTInboxWallpaperEnabled() ? @"Choose or replace wallpaper" : @"Choose wallpaper";
-    [sheet addAction:[UIAlertAction actionWithTitle:chooseTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [self openInboxWallpaperPickerFromController:presenter];
-    }]];
-    if (PTInboxWallpaperEnabled()) [sheet addAction:[UIAlertAction actionWithTitle:@"Remove wallpaper" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-        NSString *path=PTInboxWallpaperPath();
-        if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-        PTRefreshInboxWallpaperViews();
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    UIPopoverPresentationController *popover=sheet.popoverPresentationController;
-    if (popover) { popover.sourceView=sender; popover.sourceRect=sender.bounds; }
-    [presenter presentViewController:sheet animated:YES completion:nil];
-}
-- (void)openInboxWallpaperPickerFromController:(UIViewController *)controller {
-    if (!PTIsTargetTikTokBuild() || !controller) return;
-    PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init];
-    configuration.filter=[PHPickerFilter imagesFilter];
-    configuration.selectionLimit=1;
-    PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];
-    picker.delegate=self;
-    objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [controller presentViewController:picker animated:YES completion:nil];
-}
-- (void)showProfileWallpaperActions:(UIButton *)sender {
-    UIResponder *responder=sender;
-    while (responder && ![responder isKindOfClass:UIViewController.class]) responder=responder.nextResponder;
-    if ([responder isKindOfClass:UIViewController.class]) self.profilePresenter=(UIViewController *)responder;
-    UIViewController *presenter=self.profilePresenter;
-    if (!presenter) return;
-    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:@"Profile banner wallpaper" message:@"Choose a photo to show behind the banner area on your profile on this device only." preferredStyle:UIAlertControllerStyleActionSheet];
-    NSString *chooseTitle=PTProfileWallpaperEnabled() ? @"Choose or replace banner wallpaper" : @"Choose banner wallpaper";
-    [sheet addAction:[UIAlertAction actionWithTitle:chooseTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [self openProfileWallpaperPickerFromController:presenter];
-    }]];
-    if (PTProfileWallpaperEnabled()) [sheet addAction:[UIAlertAction actionWithTitle:@"Remove wallpaper" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-        NSString *path=PTProfileWallpaperPath();
-        if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-        PTRefreshInboxWallpaperViews();
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    UIPopoverPresentationController *popover=sheet.popoverPresentationController;
-    if (popover) { popover.sourceView=sender; popover.sourceRect=sender.bounds; }
-    [presenter presentViewController:sheet animated:YES completion:nil];
-}
-- (void)openProfileWallpaperPickerFromController:(UIViewController *)controller {
-    if (!PTIsTargetTikTokBuild() || !controller) return;
-    PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init];
-    configuration.filter=[PHPickerFilter imagesFilter];
-    configuration.selectionLimit=1;
-    PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];
-    picker.delegate=self;
-    objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [controller presentViewController:picker animated:YES completion:nil];
-}
-- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
-    [picker dismissViewControllerAnimated:YES completion:nil];
-    NSItemProvider *provider=results.firstObject.itemProvider;
-    if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return;
-    __weak typeof(self) weakSelf=self;
-    [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error) {
-        dispatch_async(dispatch_get_main_queue(),^{
-            if (!image || error) return;
-            NSData *data=UIImageJPEGRepresentation(image,.90);
-            BOOL profile=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) boolValue];
-            NSString *path=profile ? PTProfileWallpaperPath() : PTInboxWallpaperPath();
-            NSError *writeError=nil;
-            if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) {
-                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-                UIViewController *presenter=profile ? weakSelf.profilePresenter : weakSelf.inboxPresenter;
-                [presenter presentViewController:alert animated:YES completion:nil];
-                return;
-            }
-            PTRefreshInboxWallpaperViews();
-        });
-    }];
 }
 - (BOOL)containsSettingsLabel:(UIView *)view {
     if (!view || view.hidden || view.alpha<.05) return NO;
