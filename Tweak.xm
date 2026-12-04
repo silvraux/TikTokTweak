@@ -1031,7 +1031,10 @@ static UITableView *PTFindSettingsTableView(UIView *view) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            if (window.windowLevel!=UIWindowLevelNormal || window.hidden || !window.rootViewController) continue;
+            // TikTok may host the profile drawer in a separate overlay window.
+            // Do not discard it by window level; the exact anchor-text gate below
+            // keeps this scan scoped to the real Settings and privacy drawer.
+            if (window.hidden || window.alpha<.05 || !window.rootViewController) continue;
             NSMutableArray<UIViewController *> *pending=[NSMutableArray arrayWithObject:window.rootViewController];
             while (pending.count) {
                 UIViewController *controller=pending.lastObject;
