@@ -582,6 +582,7 @@ static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
 static void PTInstallProfileWallpaperHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("TTKProfileHomeViewController");
+    if (!cls) cls=objc_getClass("TTKProfileHomeViewController_hmd_subfix_");
     if (!cls) return;
     SEL appearSelector=@selector(viewDidAppear:);
     SEL layoutSelector=@selector(viewDidLayoutSubviews);
@@ -1348,8 +1349,14 @@ static UIView *PTFindProfileIdentityRow(UIView *header, UIView *avatarSection) {
     }
     return nil;
 }
+static BOOL PTIsProfileHeaderController(UIViewController *controller) {
+    NSString *className=NSStringFromClass(controller.class);
+    return [className isEqualToString:@"TTKProfileHomeViewController"] ||
+        [className hasPrefix:@"TTKProfileHomeViewController_"] ||
+        [className hasPrefix:@"AWEUserProfileSlidingViewController_"];
+}
 static void PTApplyProfileHeaderLayout(UIViewController *controller) {
-    if (!PTIsTargetTikTokBuild() || !PTProfileHeaderLayoutEnabled() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"] || !controller.isViewLoaded || !controller.view.window) return;
+    if (!PTIsTargetTikTokBuild() || !PTProfileHeaderLayoutEnabled() || !PTIsProfileHeaderController(controller) || !controller.isViewLoaded || !controller.view.window) return;
     UIView *topContainer=PTProfileWallpaperHostView(controller);
     if (!topContainer || ![NSStringFromClass(topContainer.class) isEqualToString:@"TTKProfileHeaderTopContainerView"]) return;
     UIView *header=PTFindProfileHeaderView(topContainer);
