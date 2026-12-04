@@ -950,23 +950,18 @@ static BOOL PTFYPTextContains(NSString *text, NSArray<NSString *> *terms) {
     for (NSString *term in terms) if ([lower containsString:term]) return YES;
     return NO;
 }
+static BOOL PTViewTreeContainsForYou(UIView *view) {
+    if (!view) return NO;
+    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:@"for you"]) return YES;
+    for (UIView *subview in view.subviews) if (PTViewTreeContainsForYou(subview)) return YES;
+    return NO;
+}
 static BOOL PTIsFYPController(UIViewController *controller) {
     if (!controller.isViewLoaded || !controller.view.window) return NO;
     NSString *name=NSStringFromClass(controller.class).lowercaseString;
     if ([name containsString:@"fyp"] || [name containsString:@"foryou"] ||
         [name containsString:@"feed"] || [name containsString:@"recommend"]) return YES;
-    __block BOOL hasForYou=NO;
-    __block void (^scan)(UIView *);
-    scan=^(UIView *view) {
-        if (hasForYou) return;
-        if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:@"for you"]) {
-            hasForYou=YES;
-            return;
-        }
-        for (UIView *subview in view.subviews) scan(subview);
-    };
-    scan(controller.view);
-    return hasForYou;
+    return PTViewTreeContainsForYou(controller.view);
 }
 static void PTCollectFYPViews(UIView *view, NSMutableArray<UIView *> *result) {
     if (!view || [view isKindOfClass:UITabBar.class]) return;
