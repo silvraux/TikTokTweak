@@ -1445,11 +1445,23 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
 }
 static void PTApplyFYPLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !controller || !controller.isViewLoaded || !controller.view.window) return;
-    // TikTok wraps this verified root in NSKVONotifying_ at runtime; isKindOfClass keeps the gate exact while accepting that KVO subclass.
+    // TikTok can host more than one verified feed root on profile/private-post pages.
+    // Walk only exact TTKFeedInteractionRootView instances; do not reposition arbitrary profile views.
     PTHideFYPSubtitleViews(controller.view);
-    UIView *root=PTFindViewOfRuntimeClass(controller.view, @"TTKFeedInteractionRootView");
-    PTHideFYPSubtitleViews(root);
-    PTApplyFYPLayoutToInteractionRoot(root);
+    Class rootClass=objc_getClass("TTKFeedInteractionRootView");
+    if (!rootClass) return;
+    NSMutableArray<UIView *> *roots=[NSMutableArray array];
+    NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:controller.view];
+    while (pending.count) {
+        UIView *candidate=pending.lastObject;
+        [pending removeLastObject];
+        if ([candidate isKindOfClass:rootClass]) [roots addObject:candidate];
+        [pending addObjectsFromArray:candidate.subviews];
+    }
+    for (UIView *root in roots) {
+        PTHideFYPSubtitleViews(root);
+        PTApplyFYPLayoutToInteractionRoot(root);
+    }
 }
 static NSUInteger PTApplyFYPLayoutToVisibleRoots(void) {
     if (!PTIsTargetTikTokBuild() || !PTFYPLayoutEnabled()) return 0;
@@ -1458,10 +1470,17 @@ static NSUInteger PTApplyFYPLayoutToVisibleRoots(void) {
         if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
             if (window.windowLevel!=UIWindowLevelNormal || window.hidden || window.alpha<=.01 || !window.rootViewController) continue;
-            UIView *root=PTFindViewOfRuntimeClass(window, @"TTKFeedInteractionRootView");
-            if (root) {
-                PTHideFYPSubtitleViews(root);
-                if (PTApplyFYPLayoutToInteractionRoot(root)) applied++;
+            Class rootClass=objc_getClass("TTKFeedInteractionRootView");
+            if (!rootClass) continue;
+            NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:window];
+            while (pending.count) {
+                UIView *candidate=pending.lastObject;
+                [pending removeLastObject];
+                if ([candidate isKindOfClass:rootClass]) {
+                    PTHideFYPSubtitleViews(candidate);
+                    if (PTApplyFYPLayoutToInteractionRoot(candidate)) applied++;
+                }
+                [pending addObjectsFromArray:candidate.subviews];
             }
         }
     }
