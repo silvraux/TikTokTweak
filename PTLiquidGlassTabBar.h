@@ -75,6 +75,7 @@
 @interface PTTabBarGlassState : NSObject
 @property(nonatomic,strong) PTGlassBackdropView *backdrop;
 @property(nonatomic,strong) PTFireTokTabButton *fireTokButton;
+@property(nonatomic,strong) UIView *createLED;
 @property(nonatomic,weak) UIView *nativeBackground;
 @property(nonatomic,strong) UIColor *nativeBackgroundColor;
 @property(nonatomic,strong) UIVisualEffect *nativeEffect;
@@ -139,12 +140,82 @@ static void PTRemoveFireTokTabButton(UIView *bar) {
     for (UIView *subview in [bar.subviews copy])
         if ([subview.accessibilityIdentifier isEqualToString:@"TikTokTweakFireTokTabButton"]) [subview removeFromSuperview];
 }
+static UIView *PTFindCreateTabControl(UIView *bar, UIView *ignore) {
+    NSMutableArray<UIView *> *controls=[NSMutableArray array];
+    PTCollectNativeTabControls(bar,controls,ignore);
+    CGFloat targetX=CGRectGetMidX(bar.bounds);
+    UIView *best=nil;
+    CGFloat bestDistance=CGFLOAT_MAX;
+    CGFloat bestArea=0;
+    for (UIView *control in controls) {
+        CGRect frame=[bar convertRect:control.bounds fromView:control];
+        if (!isfinite(CGRectGetMidX(frame)) || CGRectIsEmpty(frame)) continue;
+        CGFloat distance=fabs(CGRectGetMidX(frame)-targetX);
+        CGFloat area=CGRectGetWidth(frame)*CGRectGetHeight(frame);
+        if (distance<bestDistance-1 || (fabs(distance-bestDistance)<=1 && area>bestArea)) {
+            best=control;
+            bestDistance=distance;
+            bestArea=area;
+        }
+    }
+    // TikTok's verified five-item layout places Create in the center slot.
+    // Refuse to guess if the closest native control is not near that slot.
+    return best && bestDistance<=MAX(28,CGRectGetWidth(bar.bounds)*.12) ? best : nil;
+}
+static void PTUpdateCreateLED(PTTabBarGlassState *state, UIView *bar) {
+    UIView *createControl=PTFindCreateTabControl(bar,state.backdrop);
+    if (!createControl) {
+        [state.createLED removeFromSuperview];
+        state.createLED=nil;
+        return;
+    }
+    CGRect controlFrame=[bar convertRect:createControl.bounds fromView:createControl];
+    CGFloat centerX=CGRectGetMidX(controlFrame);
+    CGFloat startY=CGRectGetMidY(controlFrame)-9;
+    if (!state.createLED) {
+        UIView *led=[[UIView alloc] initWithFrame:CGRectZero];
+        led.accessibilityIdentifier=@"TikTokTweakCreateButtonLED";
+        led.isAccessibilityElement=NO;
+        led.userInteractionEnabled=NO;
+        led.opaque=NO;
+        led.backgroundColor=[UIColor colorWithRed:.42 green:.82 blue:1 alpha:1];
+        led.layer.cornerRadius=2;
+        led.layer.shadowColor=[UIColor colorWithRed:.28 green:.72 blue:1 alpha:1].CGColor;
+        led.layer.shadowOpacity=.95;
+        led.layer.shadowRadius=5;
+        led.layer.shadowOffset=CGSizeZero;
+        CABasicAnimation *rise=[CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+        rise.fromValue=@0;
+        rise.toValue=@-17;
+        rise.duration=1.05;
+        rise.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        CAKeyframeAnimation *fade=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        fade.values=@[@1,@.9,@0];
+        fade.keyTimes=@[@0,@.38,@1];
+        fade.duration=1.05;
+        fade.timingFunctions=@[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut],
+                               [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn]];
+        CAAnimationGroup *animation=[CAAnimationGroup animation];
+        animation.animations=@[rise,fade];
+        animation.duration=1.05;
+        animation.repeatCount=HUGE_VALF;
+        animation.removedOnCompletion=NO;
+        animation.fillMode=kCAFillModeBoth;
+        [led.layer addAnimation:animation forKey:@"TikTokTweakCreateLEDRise"];
+        state.createLED=led;
+    }
+    state.createLED.frame=CGRectMake(centerX-2,startY-2,4,4);
+    state.createLED.layer.zPosition=CGFLOAT_MAX;
+    if (state.createLED.superview!=bar) [bar addSubview:state.createLED];
+    else [bar bringSubviewToFront:state.createLED];
+}
 static void PTRestoreLiquidGlassTabBar(UIView *bar) {
     PTTabBarGlassState *state=objc_getAssociatedObject(bar,&PTTabBarGlassStateKey);
     if (!state || state.applying) return;
     state.applying=YES;
     [state.backdrop removeFromSuperview];
     [state.fireTokButton removeFromSuperview];
+    [state.createLED removeFromSuperview];
     PTRemoveFireTokTabButton((UITabBar *)bar);
     if (state.nativeBackground) {
         state.nativeBackground.backgroundColor=state.nativeBackgroundColor;
@@ -232,6 +303,7 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
     } else {
         state.fireTokButton=nil;
     }
+    PTUpdateCreateLED(state,bar);
     [state.backdrop setNeedsLayout];
     state.applying=NO;
 }
