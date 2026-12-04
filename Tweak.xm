@@ -518,6 +518,7 @@ static IMP PTOriginalInboxViewDidAppear=NULL;
 static IMP PTOriginalInboxViewDidLayoutSubviews=NULL;
 static IMP PTOriginalProfileWallpaperViewDidAppear=NULL;
 static IMP PTOriginalProfileWallpaperViewDidLayoutSubviews=NULL;
+static IMP PTOriginalProfileHeaderOwnerViewDidLayoutSubviews=NULL;
 static void PTInboxViewDidLoadHook(id self, SEL _cmd) {
     if (PTOriginalInboxViewDidLoad) ((void(*)(id,SEL))PTOriginalInboxViewDidLoad)(self,_cmd);
     PTApplyInboxWallpaper((UIViewController *)self);
@@ -579,6 +580,25 @@ static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     PTApplyProfileWallpaper((UIViewController *)self);
     PTApplyProfileHeaderLayout((UIViewController *)self);
 }
+static void PTProfileHeaderOwnerViewDidLayoutSubviewsHook(id self, SEL _cmd) {
+    if (PTOriginalProfileHeaderOwnerViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileHeaderOwnerViewDidLayoutSubviews)(self,_cmd);
+    PTApplyProfileHeaderLayout((UIViewController *)self);
+}
+static void PTInstallProfileHeaderOwnerHook(void) {
+    if (!PTIsTargetTikTokBuild() || PTOriginalProfileHeaderOwnerViewDidLayoutSubviews) return;
+    Class cls=objc_getClass("AWEPrivatePostWorkViewController");
+    if (!cls) cls=objc_getClass("AWEPrivatePostWorkViewController_hmd_subfix_");
+    if (!cls) return;
+    SEL selector=@selector(viewDidLayoutSubviews);
+    Method method=PTDirectMethod(cls,selector);
+    if (method && PTMethodHasSimpleSignature(method,'v')) {
+        PTOriginalProfileHeaderOwnerViewDidLayoutSubviews=method_setImplementation(method,(IMP)PTProfileHeaderOwnerViewDidLayoutSubviewsHook);
+    } else {
+        Method inherited=class_getInstanceMethod(cls,selector);
+        if (inherited && PTMethodHasSimpleSignature(inherited,'v') && class_addMethod(cls,selector,(IMP)PTProfileHeaderOwnerViewDidLayoutSubviewsHook,method_getTypeEncoding(inherited)))
+            PTOriginalProfileHeaderOwnerViewDidLayoutSubviews=method_getImplementation(inherited);
+    }
+}
 static void PTInstallProfileWallpaperHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("TTKProfileHomeViewController");
@@ -604,11 +624,13 @@ static void PTInstallProfileWallpaperHooks(void) {
             class_addMethod(cls,layoutSelector,(IMP)PTProfileWallpaperViewDidLayoutSubviewsHook,method_getTypeEncoding(inheritedLayoutMethod)))
             PTOriginalProfileWallpaperViewDidLayoutSubviews=method_getImplementation(inheritedLayoutMethod);
     }
+    PTInstallProfileHeaderOwnerHook();
 }
 static void PTVisitControllers(UIViewController *controller) {
     if (!controller) return;
     PTApplyInboxWallpaper(controller);
     PTApplyProfileWallpaper(controller);
+    PTApplyProfileHeaderLayout(controller);
     for (UIViewController *child in controller.childViewControllers) PTVisitControllers(child);
     if (controller.presentedViewController) PTVisitControllers(controller.presentedViewController);
     if ([controller isKindOfClass:UINavigationController.class]) PTVisitControllers(((UINavigationController *)controller).visibleViewController);
@@ -1353,7 +1375,8 @@ static BOOL PTIsProfileHeaderController(UIViewController *controller) {
     NSString *className=NSStringFromClass(controller.class);
     return [className isEqualToString:@"TTKProfileHomeViewController"] ||
         [className hasPrefix:@"TTKProfileHomeViewController_"] ||
-        [className hasPrefix:@"AWEUserProfileSlidingViewController_"];
+        [className hasPrefix:@"AWEUserProfileSlidingViewController_"] ||
+        [className hasPrefix:@"AWEPrivatePostWorkViewController_"];
 }
 static void PTApplyProfileHeaderLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !PTProfileHeaderLayoutEnabled() || !PTIsProfileHeaderController(controller) || !controller.isViewLoaded || !controller.view.window) return;
