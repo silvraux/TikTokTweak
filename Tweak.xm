@@ -14,6 +14,8 @@ static NSString * const PTLayoutCaptureErrorKey = @"pt_layout_capture_error";
 static NSString * const PTFYPLayoutEnabledKey = @"pt_fyp_layout_enabled";
 static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
+static NSString * const PTWelcomeShownKey = @"pt_firetok_welcome_shown";
+static char PTSettingsListOriginalFrameKey;
 static BOOL PTGateEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:PTGatePreferenceKey]; }
 static void PTSetGateEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:enabled forKey:PTGatePreferenceKey]; }
 static BOOL PTFYPLayoutEnabled(void) {
@@ -65,6 +67,35 @@ static UIView *PTProfileWallpaperHostView(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
 static void PTInstallSettingsEntryHooks(void);
+
+static void PTShowWelcomeBanner(void) {
+    if ([NSUserDefaults.standardUserDefaults boolForKey:PTWelcomeShownKey]) return;
+    UIWindow *window=PTWindow();
+    if (!window) return;
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:PTWelcomeShownKey];
+    UIVisualEffectView *banner=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark]];
+    banner.accessibilityViewIsModal=NO;
+    banner.layer.cornerRadius=14;
+    banner.layer.masksToBounds=YES;
+    banner.layer.zPosition=CGFLOAT_MAX;
+    banner.alpha=0;
+    CGFloat width=MIN(CGRectGetWidth(window.bounds)-32,390);
+    banner.frame=CGRectMake((CGRectGetWidth(window.bounds)-width)/2,window.safeAreaInsets.top+10,width,62);
+    UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(16,10,width-32,22)];
+    title.text=@"Welcome to firetok";
+    title.textColor=UIColor.whiteColor;
+    title.font=[UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    UILabel *detail=[[UILabel alloc] initWithFrame:CGRectMake(16,33,width-32,18)];
+    detail.text=@"Your local TikTok customizations are ready.";
+    detail.textColor=[UIColor colorWithWhite:1 alpha:.78];
+    detail.font=[UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    [banner.contentView addSubview:title];
+    [banner.contentView addSubview:detail];
+    [window addSubview:banner];
+    [UIView animateWithDuration:.25 animations:^{ banner.alpha=1; } completion:^(__unused BOOL finished){
+        [UIView animateWithDuration:.25 delay:3.2 options:UIViewAnimationOptionBeginFromCurrentState animations:^{ banner.alpha=0; } completion:^(__unused BOOL done){ [banner removeFromSuperview]; }];
+    }];
+}
 
 static BOOL PTIsTargetTikTokBuild(void) {
     NSDictionary *info=NSBundle.mainBundle.infoDictionary;
@@ -595,6 +626,7 @@ static void PTRefreshInboxWallpaperViews(void) {
 - (void)openSettings;
 - (void)refresh;
 - (void)refreshForSettingsController:(UIViewController *)controller;
+- (void)restoreSettingsListFrameInPage:(UIView *)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
@@ -604,7 +636,7 @@ static void PTRefreshInboxWallpaperViews(void) {
     [super viewDidLoad];
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
-    self.title=@"TikTokTweak settings";
+    self.title=@"FireTok settings";
     self.tableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=64;
@@ -872,6 +904,13 @@ static void PTRefreshInboxWallpaperViews(void) {
 
 @implementation PTManager
 + (instancetype)shared { static PTManager *manager; static dispatch_once_t once; dispatch_once(&once,^{ manager=[PTManager new]; }); return manager; }
+- (void)restoreSettingsListFrameInPage:(UIView *)page {
+    UIView *list=nil;
+    for (UIView *subview in page.subviews) if ([subview isKindOfClass:UITableView.class] || [subview isKindOfClass:UIScrollView.class]) { list=subview; break; }
+    NSValue *saved=objc_getAssociatedObject(page,&PTSettingsListOriginalFrameKey);
+    if (list && saved) list.frame=saved.CGRectValue;
+    objc_setAssociatedObject(page,&PTSettingsListOriginalFrameKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 - (void)openSettings {
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
@@ -889,7 +928,12 @@ static void PTRefreshInboxWallpaperViews(void) {
 }
 - (void)refresh {
     UIViewController *top=PTTop();
-    if (![self isSettingsController:top]) { [self.settingsEntry removeFromSuperview]; return; }
+    if (![self isSettingsController:top]) {
+        UIView *page=self.settingsEntry.superview;
+        if (page) [self restoreSettingsListFrameInPage:page];
+        [self.settingsEntry removeFromSuperview];
+        return;
+    }
     [self refreshForSettingsController:top];
 }
 - (void)refreshForSettingsController:(UIViewController *)controller {
@@ -897,26 +941,52 @@ static void PTRefreshInboxWallpaperViews(void) {
     if (!page || ![self isSettingsController:controller]) return;
     if (!self.settingsEntry) {
         self.settingsEntry=[UIButton buttonWithType:UIButtonTypeSystem];
-        self.settingsEntry.accessibilityIdentifier=@"TikTokTweakSettingsEntry";
+        self.settingsEntry.accessibilityIdentifier=@"FireTokSettingsEntry";
+        self.settingsEntry.accessibilityLabel=@"FireTok settings";
         UIButtonConfiguration *row=[UIButtonConfiguration plainButtonConfiguration];
-        row.title=@"TikTokTweak settings";
-        row.image=[UIImage systemImageNamed:@"chevron.right"];
-        row.imagePlacement=NSDirectionalRectEdgeTrailing;
-        row.contentInsets=NSDirectionalEdgeInsetsMake(0,16,0,16);
+        row.title=@"FireTok";
+        row.subtitle=@"FYP layout, wallpapers, and effects";
+        row.image=[UIImage systemImageNamed:@"flame.fill"];
+        row.imagePlacement=NSDirectionalRectEdgeLeading;
+        row.imagePadding=12;
+        row.contentInsets=NSDirectionalEdgeInsetsMake(7,16,7,44);
         row.baseForegroundColor=UIColor.labelColor;
         self.settingsEntry.configuration=row;
         self.settingsEntry.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+        self.settingsEntry.layer.borderWidth=1/[UIScreen mainScreen].scale;
+        self.settingsEntry.layer.borderColor=UIColor.separatorColor.CGColor;
+        UIImageView *chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
+        chevron.accessibilityIdentifier=@"FireTokSettingsDisclosure";
+        chevron.tintColor=UIColor.tertiaryLabelColor;
+        chevron.contentMode=UIViewContentModeCenter;
+        chevron.userInteractionEnabled=NO;
+        [self.settingsEntry addSubview:chevron];
         [self.settingsEntry addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
     }
     if (self.settingsEntry.superview!=page) { [self.settingsEntry removeFromSuperview]; [page addSubview:self.settingsEntry]; }
     UIView *list=nil;
     for (UIView *subview in page.subviews) if ([subview isKindOfClass:UITableView.class] || [subview isKindOfClass:UIScrollView.class]) { list=subview; break; }
-    CGFloat height=50, width=MAX(0,page.bounds.size.width-32);
-    CGFloat y=list ? CGRectGetMinY(list.frame)+MAX(0,CGRectGetHeight(list.frame)-height-24) : MAX(12,page.bounds.size.height-page.safeAreaInsets.bottom-height-12);
+    CGFloat height=56, width=MAX(0,page.bounds.size.width-32);
+    CGFloat y=MAX(12,page.bounds.size.height-page.safeAreaInsets.bottom-height-12);
+    if (list) {
+        NSValue *saved=objc_getAssociatedObject(page,&PTSettingsListOriginalFrameKey);
+        if (!saved) {
+            saved=[NSValue valueWithCGRect:list.frame];
+            objc_setAssociatedObject(page,&PTSettingsListOriginalFrameKey,saved,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        CGRect original=saved.CGRectValue;
+        CGRect adjusted=original;
+        adjusted.size.height=MAX(0,CGRectGetHeight(original)-height-16);
+        list.frame=adjusted;
+        y=CGRectGetMaxY(adjusted)+8;
+    }
     self.settingsEntry.frame=CGRectMake(16,y,width,height);
-    self.settingsEntry.layer.cornerRadius=12;
+    self.settingsEntry.layer.cornerRadius=10;
     self.settingsEntry.clipsToBounds=YES;
     self.settingsEntry.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleTopMargin;
+    for (UIView *subview in self.settingsEntry.subviews)
+        if ([subview.accessibilityIdentifier isEqualToString:@"FireTokSettingsDisclosure"])
+            subview.frame=CGRectMake(width-40,0,32,height);
     [page bringSubviewToFront:self.settingsEntry];
 }
 - (BOOL)isSettingsController:(UIViewController *)controller {
@@ -1301,6 +1371,7 @@ static void PTRefresh(void) {
         PTInstallSettingsEntryHooks();
         [PTManager.shared refresh];
         PTRefreshInboxWallpaperViews();
+        PTShowWelcomeBanner();
     });
 }
 static IMP PTOriginalViewDidAppear=NULL;

@@ -6,13 +6,17 @@ This arm64 Theos tweak targets TikTok iOS 47.6.0, build 476038. It keeps `%ctor`
 
 Inbox wallpaper is managed from the TikTokTweak settings menu; no floating shortcut icon is added to the Inbox screen. The wallpaper layer is attached to the nearest full-width, viewport-height ancestor of `TTKInboxWidgetViewController`, rather than the short list widget itself. This is intended to include the top Inbox header and suggestions area and reduce the severe crop caused by fitting the image into only the lower list. Inbox surfaces are made transparent, with transparency re-applied after Inbox layouts so reused or newly created rows do not turn opaque over the wallpaper. The default opacity is 48%, adjustable from 12% to 80% in TikTokTweak settings. Removing the image restores the saved surface colors.
 
-The Settings and privacy screen has a TikTokTweak settings entry with independent Inbox controls. Select one still image from Photos. The tweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos-library access.
+The Settings and privacy screen has a native-looking FireTok settings row with reserved list space, a flame icon, and independent Inbox controls. Select one still image from Photos. The tweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos-library access.
 
 ## Profile banner wallpaper
 
 Profile banner wallpaper is managed from the TikTokTweak settings menu; no floating shortcut icon is added to the profile view. A separate `TTKProfileHomeViewController` hook targets the verified `TTKProfileHeaderTopContainerView` returned by `headerTopContainerView`; it does not fall back to tinting the entire profile page. The settings menu provides choose/replace, opacity, and remove actions. The selected image is stored independently from the Inbox wallpaper.
 
 Both wallpaper features are device-local display customizations. Images are not uploaded or synced to TikTok, do not change what other users see, and do not affect individual DM/chat wallpapers. The profile feature applies only to the signed-in user's own profile; it does not hook other people's profile pages.
+
+## FireTok menu and welcome banner
+
+The injected settings row is named **FireTok** and opens **FireTok settings**. Its subtitle is **FYP layout, wallpapers, and effects**. The tweak reserves a row-sized space in TikTok Settings and privacy instead of covering a native setting. On first activation, a local in-app banner says **Welcome to firetok** and then dismisses automatically; it is not a system notification and is not uploaded or synced.
 
 ## Profile-background option
 
@@ -34,7 +38,7 @@ Reduce Transparency restores native tab-bar styling instead of forcing an opaque
 
 ### Capture the missing hierarchy
 
-Open **Settings and privacy → TikTokTweak settings → Local layout diagnostics → Capture hierarchy in 10 seconds**. Dismiss the notice, return to the FYP, and keep TikTok foregrounded. After the one-shot capture, choose **Export saved diagnostics**, then use **Save to Files** in the standard iOS share sheet. You do not need to copy the long viewer text. Nothing is uploaded or synced automatically. See [the diagnostic guide](docs/LOCAL_LAYOUT_DIAGNOSTICS.md) for scope and limitations.
+Open **Settings and privacy → FireTok → FireTok settings → Local layout diagnostics → Capture hierarchy in 10 seconds**. Dismiss the notice, return to the FYP, and keep TikTok foregrounded. After the one-shot capture, choose **Export saved diagnostics**, then use **Save to Files** in the standard iOS share sheet. You do not need to copy the long viewer text. Nothing is uploaded or synced automatically. See [the diagnostic guide](docs/LOCAL_LAYOUT_DIAGNOSTICS.md) for scope and limitations.
 
 The left-rail implementation must wait for that evidence. A successful hosted build only verifies compilation/packaging. No exact-device acceptance test or after screenshot has been produced here. Use [the device checklist](docs/FYP_GLASS_DEVICE_TESTS.md) before treating the capsule or native FYP restoration as validated.
 
