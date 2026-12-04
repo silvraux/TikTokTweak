@@ -38,7 +38,7 @@
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.materialView.frame=self.bounds;
-    CGFloat w=CGRectGetWidth(self.bounds), h=CGRectGetHeight(self.bounds);
+    CGFloat h=CGRectGetHeight(self.bounds);
     self.layer.cornerRadius=h*.5;
 }
 @end
