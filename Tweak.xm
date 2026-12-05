@@ -99,31 +99,22 @@ static UIView *PTInboxWallpaperHostView(UIViewController *controller);
 static UIView *PTProfileWallpaperHostView(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTApplyProfileHeaderLayout(UIViewController *controller);
-static void PTInstallProfileMusicButton(void);
 static void PTApplyProfileMusicToHeader(UIViewController *controller);
 static void PTProfileMusicButtonTapped(UIView *button);
 static void PTInstallProfileWallpaperHooks(void);
 
 // Forward declarations for classes used before definition
 @interface PTManager : NSObject
-@property(nonatomic,strong) UIButton *settingsEntry;
-@property(nonatomic,strong) NSTimer *settingsProbeTimer;
 + (instancetype)shared;
 - (void)openSettings;
-- (void)refresh;
-- (void)startSettingsProbe;
-- (void)probeSettingsMenus;
-- (void)refreshForSettingsController:(UIViewController *)controller;
 - (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
 - (void)openQuickControls;
 - (void)openProfileMusicPicker;
 - (void)profileMusicButtonTapped:(id)sender;
-- (BOOL)installAnchoredFallbackForPage:(UIView * __unused)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
 @class PTProfileMusicPickerController;
-static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
 static void PTInstallLiquidGlassTabBarHook(void);
 
@@ -287,7 +278,6 @@ static char PTProfileHeaderIdentityBaseKey;
 static char PTProfileHeaderAvatarTransformKey;
 static char PTProfileHeaderIdentityTransformKey;
 static char PTProfileMusicButtonKey;
-static char __unused PTProfileMusicInfoKey;
 static char PTInboxHostPreparedKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
@@ -678,16 +668,6 @@ static void PTInstallProfileHeaderOwnerHook(void) {
             PTOriginalProfileHeaderOwnerViewDidLayoutSubviews=method_getImplementation(inherited);
     }
 }
-static void PTInstallProfileMusicButton(void) {
-    if (!PTIsTargetTikTokBuild()) return;
-    Class cls=NSClassFromString(@"TTKProfileHomeViewController");
-    if (!cls) cls=NSClassFromString(@"TTKProfileHomeViewController_hmd_subfix_");
-    if (!cls) return;
-    SEL selector=@selector(viewDidLayoutSubviews);
-    Method method=PTDirectMethod(cls,selector);
-    if (!method) return;
-}
-
 static void PTApplyProfileMusicToHeader(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild()) return;
     NSString *className=NSStringFromClass(controller.class);
@@ -842,222 +822,6 @@ static void PTInstallLiquidGlassTabBarHook(void) {
 static UIColor *PTFireAccentColor(void) {
     return [UIColor colorWithRed:.98 green:.30 blue:.08 alpha:1];
 }
-static char PTSettingsTableProxyKey;
-static NSInteger PTSettingsOriginalSectionForProxySection(NSInteger section, NSInteger insertedBeforeSection) {
-    return section>insertedBeforeSection ? section-1 : section;
-}
-static NSIndexPath *PTSettingsOriginalIndexPath(NSIndexPath *indexPath, NSInteger insertedBeforeSection) {
-    if (!indexPath || indexPath.section==insertedBeforeSection) return nil;
-    return [NSIndexPath indexPathForRow:indexPath.row inSection:PTSettingsOriginalSectionForProxySection(indexPath.section,insertedBeforeSection)];
-}
-static void PTSettingsFireTokCellTapped(UITapGestureRecognizer *recognizer) {
-    if (recognizer.state==UIGestureRecognizerStateRecognized) [PTManager.shared openSettings];
-}
-static BOOL PTSettingsContainsText(UIView *view, NSString *text) {
-    if (!view || view.hidden || view.alpha<.05) return NO;
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:text.lowercaseString]) return YES;
-    for (UIView *subview in view.subviews) if (PTSettingsContainsText(subview,text)) return YES;
-    return NO;
-}
-
-@interface PTSettingsTableProxy : NSObject <UITableViewDataSource, UITableViewDelegate>
-@property(nonatomic,weak) id<UITableViewDataSource> originalDataSource;
-@property(nonatomic,weak) id<UITableViewDelegate> originalDelegate;
-@property(nonatomic,weak) UITableView *tableView;
-@property(nonatomic,assign) NSInteger insertedBeforeSection;
-- (BOOL)install;
-- (void)restore;
-@end
-
-@implementation PTSettingsTableProxy
-- (NSInteger)originalSectionForProxySection:(NSInteger)section {
-    return PTSettingsOriginalSectionForProxySection(section,self.insertedBeforeSection);
-}
-- (NSInteger)originalSectionCount {
-    id<UITableViewDataSource> source=self.originalDataSource;
-    if ([source respondsToSelector:@selector(numberOfSectionsInTableView:)]) return [source numberOfSectionsInTableView:self.tableView];
-    return 1;
-}
-- (NSInteger)findSettingsPrivacySection {
-    id<UITableViewDataSource> source=self.originalDataSource;
-    NSInteger count=[self originalSectionCount];
-    if ([source respondsToSelector:@selector(tableView:titleForHeaderInSection:)]) {
-        for (NSInteger section=0;section<count;section++)
-            if ([[source tableView:self.tableView titleForHeaderInSection:section].lowercaseString isEqualToString:@"settings and privacy"]) return section;
-    }
-    for (NSInteger section=0;section<count;section++) {
-        UIView *header=[self.tableView headerViewForSection:section];
-        if (PTSettingsContainsText(header,@"Settings and privacy")) return section;
-    }
-    for (UITableViewCell *cell in self.tableView.visibleCells) {
-        if (!PTSettingsContainsText(cell,@"Settings and privacy")) continue;
-        NSIndexPath *path=[self.tableView indexPathForCell:cell];
-        if (path) return path.section;
-    }
-    // Current TikTok 47.6.0 renders “Settings and privacy” as the page title;
-    // the first table section is headed “Activity”. Insert the native FireTok
-    // row before that section rather than using a coordinate overlay.
-    if ([source respondsToSelector:@selector(tableView:titleForHeaderInSection:)]) {
-        for (NSInteger section=0;section<count;section++)
-            if ([[source tableView:self.tableView titleForHeaderInSection:section].lowercaseString isEqualToString:@"activity"]) return section-1;
-    }
-    for (NSInteger section=0;section<count;section++) {
-        UIView *header=[self.tableView headerViewForSection:section];
-        if (PTSettingsContainsText(header,@"Activity")) return section-1;
-    }
-    // The settings controller has a single primary table even when its page
-    // title and section headers are rendered outside the table data source.
-    // Use its first section as the stable native insertion point.
-    return -1;
-}
-- (BOOL)install {
-    UITableView *table=self.tableView;
-    if (!table) return NO;
-    id<UITableViewDataSource> source=table.dataSource;
-    if (!source || source==self || ![source respondsToSelector:@selector(tableView:numberOfRowsInSection:)]) return NO;
-    self.originalDataSource=source;
-    self.originalDelegate=table.delegate;
-    // FireTok is a synthetic native section immediately below Settings and privacy.
-    NSInteger settingsSection=[self findSettingsPrivacySection];
-    if (settingsSection==NSNotFound) return NO;
-    self.insertedBeforeSection=settingsSection+1;
-    objc_setAssociatedObject(table,&PTSettingsTableProxyKey,self,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    table.dataSource=self;
-    table.delegate=self;
-    [table reloadData];
-    return YES;
-}
-- (void)restore {
-    UITableView *table=self.tableView;
-    if (!table) return;
-    if (table.dataSource==self) table.dataSource=self.originalDataSource;
-    if (table.delegate==self) table.delegate=self.originalDelegate;
-    objc_setAssociatedObject(table,&PTSettingsTableProxyKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return [self originalSectionCount]+1;
-}
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section==self.insertedBeforeSection) return 1;
-    NSInteger originalSection=[self originalSectionForProxySection:section];
-    return [self.originalDataSource tableView:tableView numberOfRowsInSection:originalSection];
-}
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section==self.insertedBeforeSection) {
-        static NSString * const identifier=@"FireTokNativeSettingsRow";
-        UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:identifier];
-        if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
-        cell.textLabel.text=@"FireTok";
-        cell.detailTextLabel.text=@"Local settings";
-        cell.imageView.image=[UIImage systemImageNamed:@"flame.fill"];
-        cell.imageView.tintColor=UIColor.secondaryLabelColor;
-        cell.textLabel.textColor=UIColor.labelColor;
-        cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
-        cell.backgroundColor=UIColor.clearColor;
-        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
-        cell.tintColor=UIColor.secondaryLabelColor;
-        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
-        for (UIGestureRecognizer *gesture in [cell.gestureRecognizers copy]) [cell removeGestureRecognizer:gesture];
-        [cell addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(fireTokCellTapped:)]];
-        return cell;
-    }
-    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
-    return [self.originalDataSource tableView:tableView cellForRowAtIndexPath:originalPath];
-}
-- (void)fireTokCellTapped:(UITapGestureRecognizer *)recognizer {
-    PTSettingsFireTokCellTapped(recognizer);
-}
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section==self.insertedBeforeSection) return nil;
-    NSInteger originalSection=[self originalSectionForProxySection:section];
-    return [self.originalDataSource respondsToSelector:_cmd] ? [self.originalDataSource tableView:tableView titleForHeaderInSection:originalSection] : nil;
-}
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==self.insertedBeforeSection) return nil;
-    NSInteger originalSection=[self originalSectionForProxySection:section];
-    return [self.originalDataSource respondsToSelector:_cmd] ? [self.originalDataSource tableView:tableView titleForFooterInSection:originalSection] : nil;
-}
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section==self.insertedBeforeSection) {
-        [tableView deselectRowAtIndexPath:indexPath animated:YES];
-        [PTManager.shared openSettings];
-        return;
-    }
-    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
-    if ([self.originalDelegate respondsToSelector:_cmd]) [self.originalDelegate tableView:tableView didSelectRowAtIndexPath:originalPath];
-}
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if (section==self.insertedBeforeSection) return nil;
-    NSInteger originalSection=[self originalSectionForProxySection:section];
-    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView viewForHeaderInSection:originalSection] : nil;
-}
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    if (section==self.insertedBeforeSection) return 10;
-    NSInteger originalSection=[self originalSectionForProxySection:section];
-    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView heightForHeaderInSection:originalSection] : UITableViewAutomaticDimension;
-}
-- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
-    if (section==self.insertedBeforeSection) return nil;
-    NSInteger originalSection=[self originalSectionForProxySection:section];
-    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView viewForFooterInSection:originalSection] : nil;
-}
-- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
-    if (section==self.insertedBeforeSection) return 10;
-    NSInteger originalSection=[self originalSectionForProxySection:section];
-    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView heightForFooterInSection:originalSection] : UITableViewAutomaticDimension;
-}
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section==self.insertedBeforeSection) return 62;
-    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
-    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView heightForRowAtIndexPath:originalPath] : UITableViewAutomaticDimension;
-}
-- (CGFloat)tableView:(UITableView *)tableView estimatedHeightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section==self.insertedBeforeSection) return 62;
-    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
-    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView estimatedHeightForRowAtIndexPath:originalPath] : 62;
-}
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section==self.insertedBeforeSection) return;
-    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
-    if ([self.originalDelegate respondsToSelector:_cmd]) [self.originalDelegate tableView:tableView willDisplayCell:cell forRowAtIndexPath:originalPath];
-}
-- (BOOL)tableView:(UITableView *)tableView shouldHighlightRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section==self.insertedBeforeSection) return YES;
-    NSIndexPath *originalPath=PTSettingsOriginalIndexPath(indexPath,self.insertedBeforeSection);
-    return [self.originalDelegate respondsToSelector:_cmd] ? [self.originalDelegate tableView:tableView shouldHighlightRowAtIndexPath:originalPath] : YES;
-}
-- (BOOL)respondsToSelector:(SEL)selector {
-    return [super respondsToSelector:selector] || [self.originalDataSource respondsToSelector:selector] || [self.originalDelegate respondsToSelector:selector];
-}
-- (id)forwardingTargetForSelector:(SEL)selector {
-    if ([self.originalDataSource respondsToSelector:selector]) return self.originalDataSource;
-    if ([self.originalDelegate respondsToSelector:selector]) return self.originalDelegate;
-    return [super forwardingTargetForSelector:selector];
-}
-@end
-
-static UIView *PTFindSettingsAnchorView(UIView *view) {
-    if (!view || view.hidden || view.alpha<.05) return nil;
-    if ([view isKindOfClass:UILabel.class] && [((UILabel *)view).text.lowercaseString containsString:@"settings and privacy"]) return view;
-    if ([view.accessibilityLabel.lowercaseString containsString:@"settings and privacy"]) return view;
-    for (UIView *subview in view.subviews) {
-        UIView *found=PTFindSettingsAnchorView(subview);
-        if (found) return found;
-    }
-    return nil;
-}
-
-static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut) {
-    UIView *row=anchor;
-    UIScrollView *scroll=nil;
-    for (UIView *candidate=anchor; candidate; candidate=candidate.superview) {
-        if ([candidate isKindOfClass:UITableViewCell.class] || [candidate isKindOfClass:UICollectionViewCell.class]) row=candidate;
-        if ([candidate isKindOfClass:UIScrollView.class]) { scroll=(UIScrollView *)candidate; break; }
-    }
-    if (scrollOut) *scrollOut=scroll;
-    return row;
-}
-
 @implementation PTProfileBackgroundSettingsController
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -1453,35 +1217,9 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 - (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state==UIGestureRecognizerStateBegan) [self openSettings];
 }
-- (void)startSettingsProbe {
-    if (self.settingsProbeTimer) return;
-    self.settingsProbeTimer=[NSTimer scheduledTimerWithTimeInterval:.5 target:self selector:@selector(probeSettingsMenus) userInfo:nil repeats:YES];
-}
-- (void)probeSettingsMenus {
-    if (!PTIsTargetTikTokBuild()) return;
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
-        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            // TikTok may host the profile drawer in a separate overlay window.
-            // Do not discard it by window level; the exact anchor-text gate below
-            // keeps this scan scoped to the real Settings and privacy drawer.
-            if (window.hidden || window.alpha<.05 || !window.rootViewController) continue;
-            NSMutableArray<UIViewController *> *pending=[NSMutableArray arrayWithObject:window.rootViewController];
-            while (pending.count) {
-                UIViewController *controller=pending.lastObject;
-                [pending removeLastObject];
-                if ([self isSettingsController:controller]) [self refreshForSettingsController:controller];
-                [pending addObjectsFromArray:controller.childViewControllers];
-                if (controller.presentedViewController) [pending addObject:controller.presentedViewController];
-            }
-        }
-    }
-}
 - (void)openSettings {
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
-    PTInstallSettingsEntryHooks();
-    PTInstallProfileMusicButton();
     UIViewController *top=PTTop();
     BOOL settingsPage=[self isSettingsController:top];
     BOOL profilePage=[top isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")];
@@ -1513,62 +1251,6 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     UIViewController *top=PTTop();
     if (top) [top presentViewController:nav animated:YES completion:nil];
 }
-- (void)refresh {
-    PTInstallProfileMusicButton();
-    UIViewController *top=PTTop();
-    if (![self isSettingsController:top]) {
-        [self.settingsEntry removeFromSuperview];
-        return;
-    }
-    [self refreshForSettingsController:top];
-}
-- (BOOL)installAnchoredFallbackForPage:(UIView *)page {
-    UIView *anchor=PTFindSettingsAnchorView(page);
-    if (!anchor) return NO;
-    UIScrollView *scroll=nil;
-    UIView *row=PTFindSettingsAnchorRow(anchor,&scroll);
-    if (!scroll || !row || row==scroll) return NO;
-    if (!self.settingsEntry) {
-        self.settingsEntry=[UIButton buttonWithType:UIButtonTypeSystem];
-        self.settingsEntry.accessibilityIdentifier=@"FireTokAnchoredSettingsRow";
-        UIButtonConfiguration *configuration=[UIButtonConfiguration plainButtonConfiguration];
-        configuration.title=@"FireTok";
-        configuration.subtitle=@"Local settings";
-        configuration.image=[UIImage systemImageNamed:@"flame.fill"];
-        configuration.imagePlacement=NSDirectionalRectEdgeLeading;
-        configuration.imagePadding=8;
-        configuration.contentInsets=NSDirectionalEdgeInsetsMake(7,4,7,16);
-        configuration.baseForegroundColor=UIColor.labelColor;
-        self.settingsEntry.configuration=configuration;
-        self.settingsEntry.backgroundColor=UIColor.clearColor;
-        self.settingsEntry.layer.cornerRadius=0;
-        [self.settingsEntry addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
-    }
-    CGRect rowRect=[row convertRect:row.bounds toView:scroll];
-    CGFloat width=CGRectGetWidth(rowRect);
-    __unused CGFloat x=CGRectGetMinX(rowRect);
-    if (width<CGRectGetWidth(scroll.bounds)*.5) { x=16; width=MAX(0,CGRectGetWidth(scroll.bounds)-32); }
-    __unused CGFloat height=MAX(52,CGRectGetHeight(rowRect));
-    __unused CGFloat y=CGRectGetMaxY(rowRect)+1;
-    self.settingsEntry.frame=CGRectMake(x,y,width,height);
-    if (self.settingsEntry.superview!=scroll) {
-        [self.settingsEntry removeFromSuperview];
-        [scroll addSubview:self.settingsEntry];
-    }
-    CGSize contentSize=scroll.contentSize;
-    CGFloat requiredHeight=CGRectGetMaxY(self.settingsEntry.frame)+8;
-    if (requiredHeight>contentSize.height) {
-        contentSize.height=requiredHeight;
-        scroll.contentSize=contentSize;
-    }
-    [scroll bringSubviewToFront:self.settingsEntry];
-    return YES;
-}
-- (void)refreshForSettingsController:(UIViewController *)controller {
-    // FireTok is intentionally not injected into TikTok's Settings and privacy
-    // table. It is opened only by the guarded profile-menu long press.
-    [self.settingsEntry removeFromSuperview];
-}
 - (BOOL)isSettingsController:(UIViewController *)controller {
     if (!controller) return NO;
     if ([NSStringFromClass(controller.class) isEqualToString:@"TTKSettingsViewController"]) return YES;
@@ -1582,21 +1264,6 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     return NO;
 }
 @end
-
-static IMP PTOriginalSettingsViewDidAppear=NULL;
-static void PTSettingsViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
-    if (PTOriginalSettingsViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalSettingsViewDidAppear)(self,_cmd,animated);
-    dispatch_async(dispatch_get_main_queue(),^{
-        [PTManager.shared refreshForSettingsController:(UIViewController *)self];
-    });
-}
-static void PTInstallSettingsEntryHooks(void) {
-    if (!PTIsTargetTikTokBuild() || PTOriginalSettingsViewDidAppear) return;
-    Class cls=objc_getClass("TTKSettingsViewController");
-    Method method=PTDirectMethod(cls,@selector(viewDidAppear:));
-    if (method && PTMethodHasVoidBoolArgumentSignature(method))
-        PTOriginalSettingsViewDidAppear=method_setImplementation(method,(IMP)PTSettingsViewDidAppearHook);
-}
 
 static UIControl *PTFindProfileMenuControl(UIView *view, UIView *root) {
     if (!view || view.hidden || view.alpha<.05) return nil;
@@ -2177,11 +1844,8 @@ static void PTRefresh(void) {
         PTApplyFYPLayout(PTTop());
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
-        PTInstallSettingsEntryHooks();
         PTInstallProfileMenuLongPress();
         PTInstallProfileQuickControls();
-        [PTManager.shared startSettingsProbe];
-        [PTManager.shared refresh];
         PTRefreshInboxWallpaperViews();
         PTShowWelcomeBanner();
     });
@@ -2192,10 +1856,8 @@ static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
     PTInstallProfileWallpaperHooks();
-    PTInstallSettingsEntryHooks();
     PTInstallProfileMenuLongPress();
     PTInstallProfileQuickControls();
-    PTInstallProfileMusicButton();
     PTRefresh();
 }
 static void PTInstallViewDidAppearHook(void) {
@@ -2210,8 +1872,6 @@ static void PTInstallViewDidAppearHook(void) {
         PTInstallLiquidGlassTabBarHook();
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
-        PTInstallProfileMusicButton();
-        PTInstallSettingsEntryHooks();
         PTInstallViewDidAppearHook();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTInstallProfileBackgroundGateHooks();
@@ -2220,8 +1880,6 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallLiquidGlassTabBarHook();
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
-            PTInstallProfileMusicButton();
-            PTInstallSettingsEntryHooks();
             PTInstallProfileMenuLongPress();
             PTInstallProfileQuickControls();
             PTRefresh();
@@ -2229,6 +1887,6 @@ static void PTInstallViewDidAppearHook(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallLiquidGlassTabBarHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallProfileMusicButton(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTInstallProfileQuickControls(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallLiquidGlassTabBarHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallProfileMenuLongPress(); PTInstallProfileQuickControls(); PTRefresh(); });
     }
 }

@@ -4,6 +4,8 @@
 
 @interface PTGlassBackdropView : UIView
 @property(nonatomic,strong) UIVisualEffectView *materialView;
+@property(nonatomic,strong) CAShapeLayer *ledRim;
+@property(nonatomic,strong) CAShapeLayer *ledChase;
 @property(nonatomic,assign) BOOL darkMaterial;
 - (void)updateDarkMaterial:(BOOL)dark;
 @end
@@ -53,6 +55,35 @@
         _materialView.backgroundColor=UIColor.clearColor;
         _materialView.opaque=NO;
         [self addSubview:_materialView];
+        // Light-blue LED: soft rim glow plus a chased highlight flowing around the capsule.
+        _ledRim=[CAShapeLayer layer];
+        _ledRim.fillColor=UIColor.clearColor.CGColor;
+        _ledRim.strokeColor=[UIColor colorWithRed:.42 green:.84 blue:1 alpha:.40].CGColor;
+        _ledRim.lineWidth=1;
+        _ledRim.shadowColor=[UIColor colorWithRed:.36 green:.80 blue:1 alpha:1].CGColor;
+        _ledRim.shadowOpacity=.55;
+        _ledRim.shadowRadius=4;
+        _ledRim.shadowOffset=CGSizeZero;
+        [self.layer addSublayer:_ledRim];
+        _ledChase=[CAShapeLayer layer];
+        _ledChase.fillColor=UIColor.clearColor.CGColor;
+        _ledChase.strokeColor=[UIColor colorWithRed:.64 green:.93 blue:1 alpha:.95].CGColor;
+        _ledChase.lineWidth=1.6;
+        _ledChase.lineCap=kCALineCapRound;
+        _ledChase.lineDashPattern=@[@5,@16];
+        _ledChase.shadowColor=[UIColor colorWithRed:.50 green:.88 blue:1 alpha:1].CGColor;
+        _ledChase.shadowOpacity=.85;
+        _ledChase.shadowRadius=3.5;
+        _ledChase.shadowOffset=CGSizeZero;
+        CABasicAnimation *ledFlow=[CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
+        ledFlow.fromValue=@0;
+        ledFlow.toValue=@-21;
+        ledFlow.duration=1.3;
+        ledFlow.removedOnCompletion=NO;
+        ledFlow.repeatCount=HUGE_VALF;
+        ledFlow.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        [_ledChase addAnimation:ledFlow forKey:@"TikTokTweakLEDFlow"];
+        [self.layer addSublayer:_ledChase];
         [self updateDarkMaterial:YES];
     }
     return self;
@@ -69,6 +100,12 @@
     self.materialView.frame=self.bounds;
     CGFloat h=CGRectGetHeight(self.bounds);
     self.layer.cornerRadius=h*.5;
+    CGRect ledBounds=CGRectInset(self.bounds,1.2,1.2);
+    UIBezierPath *ledPath=[UIBezierPath bezierPathWithRoundedRect:ledBounds cornerRadius:MAX(0,CGRectGetHeight(ledBounds)*.5)];
+    self.ledRim.frame=self.bounds;
+    self.ledRim.path=ledPath.CGPath;
+    self.ledChase.frame=self.bounds;
+    self.ledChase.path=ledPath.CGPath;
 }
 @end
 
