@@ -42,4 +42,16 @@ Open **Settings and privacy → FireTok → FireTok settings → Local layout di
 
 The left-rail implementation must wait for that evidence. A successful hosted build only verifies compilation/packaging. No exact-device acceptance test or after screenshot has been produced here. Use [the device checklist](docs/FYP_GLASS_DEVICE_TESTS.md) before treating the capsule or native FYP restoration as validated.
 
+## Profile music
+
+Profile music adds a 🎵 music button to the right side of the bio on your own TikTok profile. Tapping it opens a picker where you can:
+
+- **Choose from music library** — attempts to open TikTok's native sound picker if discoverable at runtime; falls back to a manual TikTok sound ID entry field
+- **Upload sound file** — pick any audio file from Files (UIDocumentPicker with `kUTTypeAudio`); the file is copied to TikTok's local Documents directory (`pt_profile_music.m4a`) and not uploaded or synced
+- **Remove Profile Music** — clears the saved choice
+
+Your selection is stored locally in `NSUserDefaults` (`pt_profile_music`) and remains device-local — nothing is uploaded to TikTok's servers. The music button only appears on the signed-in user's own profile, never on other users' profiles.
+
+## Limitations
+
 Maps, region spoofing, local banner mockups, and unrelated utility features remain absent.

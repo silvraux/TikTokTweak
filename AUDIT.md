@@ -11,6 +11,7 @@ Audited commit `295ef88` on `main`, targeting TikTok iOS `47.6.0` build `476038`
 - `git diff --check` passes after the local stabilization patch.
 - Wallpaper files use TikTok's local Documents directory and the code does not add upload/sync behavior.
 - The implementation retains `%ctor`, guarded `method_setImplementation` wrappers, and the active-notification refresh path. No Logos `%hook`, MapKit, FYP/Maps overlay, region spoofing, or video-banner code was added.
+- Profile music uses guarded runtime `method_setImplementation` wrappers and stores selections locally in `NSUserDefaults` plus a cached audio file in Documents. No upload/sync behavior is implemented.
 
 ## Local stabilization patch
 
@@ -34,6 +35,8 @@ On the exact arm64 package installed through ESign on TikTok 47.6.0 build 476038
 2. Confirm the Inbox photo button is visible, tappable, below the safe area, and clear of TikTok's header/search controls. Verify scrolling and row taps are unaffected.
 3. Set a profile banner wallpaper from the signed-in user's profile. Verify the button is visible below the status bar, above clipped/stacked banner content, and clear of native profile actions. Verify the picker and remove actions operate on the profile image only.
 4. Visit another user's profile and verify neither the wallpaper nor the profile button appears there.
+5. Set profile music from your own profile. Verify the 🎵 button appears on the right side of the bio, tapping it opens the picker, and selecting a library sound ID or uploading a local audio file saves the choice. Verify the button updates to show the selected title. Remove music and verify the button reverts to "Music".
+6. Visit another user's profile and verify neither the music button nor any music indicator appears there.
 5. Repeat after app background/foreground and navigation away/back. Check for flicker, duplicate/stale layers, incorrect cropping, opacity errors, and blocked touch events.
 6. Capture before/after screenshots or a short recording and record device model, iOS version, TikTok version/build, package version, and ESign installation details.
 

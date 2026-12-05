@@ -17,6 +17,8 @@ static NSString * const PTInboxWallpaperFilename = @"pt_inbox_wallpaper.jpg";
 static NSString * const PTProfileWallpaperFilename = @"pt_profile_wallpaper.jpg";
 static NSString * const PTWelcomeShownKey = @"pt_firetok_welcome_shown";
 static NSString * const PTProfileHeaderLayoutKey = @"pt_profile_header_layout";
+static NSString * const PTProfileMusicKey = @"pt_profile_music";
+static NSString * const PTProfileMusicFilename = @"pt_profile_music.m4a";
 static NSNumber *PTTransientFYPLayoutOverride=nil;
 static NSNumber *PTTransientInboxWallpaperOverride=nil;
 static NSNumber *PTTransientProfileWallpaperOverride=nil;
@@ -51,6 +53,28 @@ static BOOL PTProfileWallpaperEnabled(void) {
     NSString *path=PTProfileWallpaperPath();
     return path.length && [NSFileManager.defaultManager fileExistsAtPath:path];
 }
+static NSString *PTProfileMusicPath(void) {
+    NSURL *directory=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    return directory ? [directory URLByAppendingPathComponent:PTProfileMusicFilename].path : nil;
+}
+
+static NSDictionary *PTProfileMusicInfo(void) {
+    id value=[NSUserDefaults.standardUserDefaults objectForKey:PTProfileMusicKey];
+    if (![value isKindOfClass:NSDictionary.class]) return nil;
+    return value;
+}
+
+static BOOL PTProfileMusicEnabled(void) {
+    NSDictionary *info=PTProfileMusicInfo();
+    if (!info) return NO;
+    NSString *source=info[@"source"];
+    if ([source isEqualToString:@"local"]) {
+        NSString *path=PTProfileMusicPath();
+        return path.length && [NSFileManager.defaultManager fileExistsAtPath:path];
+    }
+    return YES;
+}
+
 static CGFloat PTProfileWallpaperOpacity(void) {
     id value=[NSUserDefaults.standardUserDefaults objectForKey:PTProfileWallpaperOpacityKey];
     return value ? MIN(.80,MAX(.12,[value doubleValue])) : .48;
@@ -74,6 +98,9 @@ static UIView *PTInboxWallpaperHostView(UIViewController *controller);
 static UIView *PTProfileWallpaperHostView(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTApplyProfileHeaderLayout(UIViewController *controller);
+static void PTInstallProfileMusicButton(void);
+static void PTApplyProfileMusicToHeader(UIViewController *controller);
+static void PTProfileMusicButtonTapped(UIView *button);
 static void PTInstallProfileWallpaperHooks(void);
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
@@ -238,6 +265,8 @@ static char PTProfileHeaderAvatarBaseKey;
 static char PTProfileHeaderIdentityBaseKey;
 static char PTProfileHeaderAvatarTransformKey;
 static char PTProfileHeaderIdentityTransformKey;
+static char PTProfileMusicButtonKey;
+static char PTProfileMusicInfoKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
@@ -577,11 +606,13 @@ static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated
     if (PTOriginalProfileWallpaperViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalProfileWallpaperViewDidAppear)(self,_cmd,animated);
     PTApplyProfileWallpaper((UIViewController *)self);
     PTApplyProfileHeaderLayout((UIViewController *)self);
+    PTApplyProfileMusicToHeader((UIViewController *)self);
 }
 static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileWallpaperViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileWallpaperViewDidLayoutSubviews)(self,_cmd);
     PTApplyProfileWallpaper((UIViewController *)self);
     PTApplyProfileHeaderLayout((UIViewController *)self);
+    PTApplyProfileMusicToHeader((UIViewController *)self);
 }
 static void PTProfileHeaderOwnerViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileHeaderOwnerViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileHeaderOwnerViewDidLayoutSubviews)(self,_cmd);
@@ -602,6 +633,61 @@ static void PTInstallProfileHeaderOwnerHook(void) {
             PTOriginalProfileHeaderOwnerViewDidLayoutSubviews=method_getImplementation(inherited);
     }
 }
+static void PTInstallProfileMusicButton(void) {
+    if (!PTIsTargetTikTokBuild()) return;
+    Class cls=objc_getClass(@"TTKProfileHomeViewController");
+    if (!cls) cls=objc_getClass(@"TTKProfileHomeViewController_hmd_subfix_");
+    if (!cls) return;
+    SEL selector=@selector(viewDidLayoutSubviews);
+    Method method=PTDirectMethod(cls,selector);
+    if (!method) return;
+}
+
+static void PTApplyProfileMusicToHeader(UIViewController *controller) {
+    if (!PTIsTargetTikTokBuild()) return;
+    NSString *className=NSStringFromClass(controller.class);
+    if (![className isEqualToString:@"TTKProfileHomeViewController"] &&
+        ![className hasPrefix:@"TTKProfileHomeViewController_"] &&
+        ![className hasPrefix:@"AWEUserProfileSlidingViewController_"] &&
+        ![className hasPrefix:@"AWEPrivatePostWorkViewController_"]) return;
+    if (!controller.isViewLoaded || !controller.view) return;
+    if (!PTProfileMusicEnabled()) {
+        UIButton *oldButton=objc_getAssociatedObject(controller,&PTProfileMusicButtonKey);
+        if (oldButton) oldButton.hidden=YES;
+        return;
+    }
+    UIButton *button=objc_getAssociatedObject(controller,&PTProfileMusicButtonKey);
+    if (!button) {
+        button=[UIButton buttonWithType:UIButtonTypeSystem];
+        [button setTitle:@"\U0001FAB5" forState:UIControlStateNormal];
+        button.titleLabel.font=[UIFont systemFontOfSize:20];
+        [button addTarget:PTManager.shared action:@selector(profileMusicButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        button.layer.cornerRadius=8;
+        button.layer.masksToBounds=YES;
+        button.backgroundColor=[UIColor systemBackgroundColor];
+        objc_setAssociatedObject(controller,&PTProfileMusicButtonKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [controller.view addSubview:button];
+    }
+    NSDictionary *info=PTProfileMusicInfo();
+    if (info) {
+        [button setTitle:[NSString stringWithFormat:@"\U0001FAB5 %@",info[@"title"] ?: @"Music"] forState:UIControlStateNormal];
+    } else {
+        [button setTitle:@"\U0001FAB5 Music" forState:UIControlStateNormal];
+    }
+    button.hidden=NO;
+    CGSize sz=[button.titleLabel.text sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}];
+    button.frame=CGRectMake(CGRectGetWidth(controller.view.bounds)-sz.width-24, CGRectGetHeight(controller.view.bounds)-sz.height-24, sz.width+16, sz.height+12);
+    [controller.view bringSubviewToFront:button];
+}
+
+static void PTProfileMusicButtonTapped(UIView *button) {
+    PTProfileMusicPickerController *picker=[[PTProfileMusicPickerController alloc] init];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:picker];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    UIViewController *top=PTTop();
+    if (top) [top presentViewController:nav animated:YES completion:nil];
+}
+
 static void PTInstallProfileWallpaperHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
     Class cls=objc_getClass("TTKProfileHomeViewController");
@@ -634,6 +720,7 @@ static void PTVisitControllers(UIViewController *controller) {
     PTApplyInboxWallpaper(controller);
     PTApplyProfileWallpaper(controller);
     PTApplyProfileHeaderLayout(controller);
+    PTApplyProfileMusicToHeader(controller);
     for (UIViewController *child in controller.childViewControllers) PTVisitControllers(child);
     if (controller.presentedViewController) PTVisitControllers(controller.presentedViewController);
     if ([controller isKindOfClass:UINavigationController.class]) PTVisitControllers(((UINavigationController *)controller).visibleViewController);
@@ -700,9 +787,14 @@ static void PTInstallLiquidGlassTabBarHook(void) {
 - (void)exportLayoutDiagnostics;
 - (void)fypLayoutChanged:(UISwitch *)sender;
 - (void)applyFYPLayoutNow;
+- (void)chooseProfileMusic;
+- (void)removeProfileMusic;
 @end
 
 @interface PTFireTokQuickControlsController : UITableViewController
+@end
+
+@interface PTProfileMusicPickerController : UITableViewController <UIDocumentPickerDelegate>
 @end
 
 @interface PTManager : NSObject
@@ -960,7 +1052,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==0 ? 6 : (section==1 ? 3 : (section==2 ? 3 : 3));
+    return section==0 ? 7 : (section==1 ? 3 : (section==2 ? 3 : 3));
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[@"Appearance", @"Messaging", @"Diagnostics", @"Miscellaneous"][section];
@@ -991,6 +1083,8 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
             UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(0,0,145,32)]; slider.minimumValue=.12f; slider.maximumValue=.80f; slider.value=PTProfileWallpaperOpacity(); slider.enabled=PTProfileWallpaperEnabled(); [slider addTarget:self action:@selector(profileWallpaperOpacityChanged:) forControlEvents:UIControlEventValueChanged]; cell.accessoryView=slider; cell.selectionStyle=UITableViewCellSelectionStyleNone;
         } else if (indexPath.row==4) {
             cell.textLabel.text=@"Remove Profile Wallpaper"; cell.detailTextLabel.text=PTProfileWallpaperEnabled() ? @"Delete the locally saved image" : @"No wallpaper is currently selected"; destructive=PTProfileWallpaperEnabled();
+        } else if (indexPath.row==5) {
+            cell.textLabel.text=PTProfileMusicEnabled() ? @"Profile Music" : @"Profile Music"; cell.detailTextLabel.text=PTProfileMusicEnabled() ? @"Choose or remove the profile music" : @"Choose profile music"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         } else {
             cell.textLabel.text=@"Appearance behavior"; cell.detailTextLabel.text=@"Use TikTok's current appearance; no global display mode is forced"; cell.selectionStyle=UITableViewCellSelectionStyleNone;
         }
@@ -1026,6 +1120,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     if (indexPath.section==0 && indexPath.row==1) [self applyFYPLayoutNow];
     else if (indexPath.section==0 && indexPath.row==2) [self chooseProfileWallpaper];
     else if (indexPath.section==0 && indexPath.row==4 && PTProfileWallpaperEnabled()) [self removeProfileWallpaper];
+    else if (indexPath.section==0 && indexPath.row==5) [self chooseProfileMusic];
     else if (indexPath.section==1 && indexPath.row==0) [self chooseInboxWallpaper];
     else if (indexPath.section==1 && indexPath.row==2 && PTInboxWallpaperEnabled()) [self removeInboxWallpaper];
     else if (indexPath.section==2 && indexPath.row==0) [self viewLayoutDiagnostics];
@@ -1052,6 +1147,175 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 - (void)wallpaperOpacityChanged:(UISlider *)sender { [NSUserDefaults.standardUserDefaults setDouble:sender.value forKey:PTInboxWallpaperOpacityKey]; PTRefreshInboxWallpaperViews(); }
 - (void)profileWallpaperOpacityChanged:(UISlider *)sender { [NSUserDefaults.standardUserDefaults setDouble:sender.value forKey:PTProfileWallpaperOpacityKey]; PTRefreshInboxWallpaperViews(); }
 - (void)gateChanged:(UISwitch *)sender { if (!PTIsTargetTikTokBuild() || !PTProfileBackgroundHooksInstalled()) { sender.on=NO; PTSetGateEnabled(NO); return; } PTSetGateEnabled(sender.on); }
+
+- (void)chooseProfileMusic {
+    PTProfileMusicPickerController *picker=[[PTProfileMusicPickerController alloc] init];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:picker];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)removeProfileMusic {
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Remove Profile Music"
+                                                                 message:@"Clear your chosen profile music?"
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Remove" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:PTProfileMusicKey];
+        NSString *path=PTProfileMusicPath();
+        if (path.length && [NSFileManager.defaultManager fileExistsAtPath:path]) {
+            [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+        }
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [self.tableView reloadData];
+        PTApplyProfileMusicToHeader(PTTop());
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+@end
+
+@implementation PTProfileMusicPickerController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"Profile Music";
+    self.tableView.style=UITableViewStyleGrouped;
+    self.tableView.backgroundColor=[UIColor systemGroupedBackgroundColor];
+    UIBarButtonItem *done=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(doneTapped:)];
+    self.navigationItem.leftBarButtonItem=done;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(addTapped:)];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return 2;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (section==0) return @"TikTok Music Library";
+    return @"Local Sound";
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section==0) return 2;
+    return 1;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"Cell"];
+    if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"Cell"];
+    cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    if (indexPath.section==0) {
+        if (indexPath.row==0) {
+            cell.textLabel.text=@"Choose from music library";
+            cell.detailTextLabel.text=@"Browse TikTok sounds";
+        } else {
+            cell.textLabel.text=@"Enter sound ID";
+            cell.detailTextLabel.text=@"Manual TikTok sound ID";
+        }
+    } else {
+        cell.textLabel.text=@"Upload sound file";
+        cell.detailTextLabel.text=@"Pick audio from Files";
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section==0 && indexPath.row==0) {
+        [self chooseFromLibrary];
+    } else if (indexPath.section==0 && indexPath.row==1) {
+        [self enterSoundId];
+    } else if (indexPath.section==1 && indexPath.row==0) {
+        [self uploadSoundFile];
+    }
+}
+
+- (void)doneTapped:(UIBarButtonItem *)sender {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)addTapped:(UIBarButtonItem *)sender {
+    [self uploadSoundFile];
+}
+
+- (void)chooseFromLibrary {
+    Class pickerClass=NSClassFromString(@"TTKSoundPickerViewController");
+    if (!pickerClass) pickerClass=NSClassFromString(@"TTKMusicPickerViewController");
+    if (!pickerClass) pickerClass=NSClassFromString(@"AWESoundPickerViewController");
+    if (pickerClass) {
+        UIViewController *picker=[[pickerClass alloc] init];
+        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:picker];
+        [self presentViewController:nav animated:YES completion:nil];
+        return;
+    }
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"TikTok Sound ID"
+                                                                 message:@"Enter the sound/music ID from TikTok"
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
+        textField.placeholder=@"e.g. 7123456789012345678";
+        textField.keyboardType=UIKeyboardTypeNumberPad;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        UITextField *tf=alert.textFields.firstObject;
+        if (tf.text && tf.text.length>0) {
+            [self saveMusic:@{@"source":@"library", @"soundId":tf.text, @"title":@"TikTok Music", @"artist":@"Unknown"}];
+        }
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)enterSoundId {
+    [self chooseFromLibrary];
+}
+
+- (void)uploadSoundFile {
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.audio"] inMode:UIDocumentPickerModeImport];
+    picker.delegate=self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)saveMusic:(NSDictionary *)info {
+    NSMutableDictionary *mutable=[info mutableCopy];
+    if ([info[@"source"] isEqualToString:@"local"] && info[@"localPath"]) {
+        NSString *src=info[@"localPath"];
+        NSString *dst=PTProfileMusicPath();
+        if (src.length && dst.length) {
+            NSError *error=nil;
+            if ([NSFileManager.defaultManager fileExistsAtPath:dst]) [NSFileManager.defaultManager removeItemAtPath:dst error:nil];
+            [NSFileManager.defaultManager copyItemAtPath:src toPath:dst error:&error];
+        }
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:mutable forKey:PTProfileMusicKey];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    [self dismissViewControllerAnimated:YES completion:nil];
+    PTApplyProfileMusicToHeader(PTTop());
+}
+
+#pragma mark - UIDocumentPickerDelegate
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (urls.count==0) return;
+    NSURL *url=urls.firstObject;
+    NSError *error=nil;
+    NSData *data=[NSData dataWithContentsOfURL:url error:&error];
+    if (!data) {
+        NSLog(@"TikTokTweak: failed to read audio file: %@", error.localizedDescription);
+        return;
+    }
+    NSString *dst=PTProfileMusicPath();
+    if (![data writeToFile:dst options:NSDataWritingAtomic error:&error]) {
+        NSLog(@"TikTokTweak: failed to save audio: %@", error.localizedDescription);
+        return;
+    }
+    NSString *displayName=url.lastPathComponent ? url.lastPathComponent : @"Local Sound";
+    [self saveMusic:@{@"source":@"local", @"localPath":dst, @"title":displayName, @"artist":@"Unknown", @"soundId":@""}];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    // user cancelled
+}
+
 @end
 
 @implementation PTFireTokQuickControlsController
@@ -1150,6 +1414,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     PTInstallProfileBackgroundGateHooks();
     PTInstallInboxWallpaperHooks();
     PTInstallSettingsEntryHooks();
+    PTInstallProfileMusicButton();
     UIViewController *top=PTTop();
     BOOL settingsPage=[self isSettingsController:top];
     BOOL profilePage=[top isKindOfClass:objc_getClass("TTKProfileHomeViewController")];
@@ -1171,7 +1436,11 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     navigation.modalPresentationStyle=UIModalPresentationPageSheet;
     [top presentViewController:navigation animated:YES completion:nil];
 }
+- (void)profileMusicButtonTapped:(UIButton *)button {
+    PTProfileMusicButtonTapped(button);
+}
 - (void)refresh {
+    PTInstallProfileMusicButton();
     UIViewController *top=PTTop();
     if (![self isSettingsController:top]) {
         [self.settingsEntry removeFromSuperview];
@@ -1846,6 +2115,7 @@ static void PTViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     PTInstallSettingsEntryHooks();
     PTInstallProfileMenuLongPress();
     PTInstallProfileQuickControls();
+    PTInstallProfileMusicButton();
     PTRefresh();
 }
 static void PTInstallViewDidAppearHook(void) {
@@ -1860,6 +2130,7 @@ static void PTInstallViewDidAppearHook(void) {
         PTInstallLiquidGlassTabBarHook();
         PTInstallInboxWallpaperHooks();
         PTInstallProfileWallpaperHooks();
+        PTInstallProfileMusicButton();
         PTInstallSettingsEntryHooks();
         PTInstallViewDidAppearHook();
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -1869,6 +2140,7 @@ static void PTInstallViewDidAppearHook(void) {
             PTInstallLiquidGlassTabBarHook();
             PTInstallInboxWallpaperHooks();
             PTInstallProfileWallpaperHooks();
+            PTInstallProfileMusicButton();
             PTInstallSettingsEntryHooks();
             PTInstallProfileMenuLongPress();
             PTInstallProfileQuickControls();
@@ -1877,6 +2149,6 @@ static void PTInstallViewDidAppearHook(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PTRefresh();
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallLiquidGlassTabBarHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTInstallProfileQuickControls(); PTRefresh(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(NSEC_PER_SEC)),dispatch_get_main_queue(),^{ PTInstallProfileBackgroundGateHooks(); PTInstallFYPLayoutHook(); PTInstallLiquidGlassTabBarHook(); PTInstallInboxWallpaperHooks(); PTInstallProfileWallpaperHooks(); PTInstallProfileMusicButton(); PTInstallSettingsEntryHooks(); PTInstallProfileMenuLongPress(); PTInstallProfileQuickControls(); PTRefresh(); });
     }
 }
