@@ -105,7 +105,23 @@ static void PTProfileMusicButtonTapped(UIView *button);
 static void PTInstallProfileWallpaperHooks(void);
 
 // Forward declarations for classes used before definition
-@class PTManager;
+@interface PTManager : NSObject
+@property(nonatomic,strong) UIButton *settingsEntry;
+@property(nonatomic,strong) NSTimer *settingsProbeTimer;
++ (instancetype)shared;
+- (void)openSettings;
+- (void)refresh;
+- (void)startSettingsProbe;
+- (void)probeSettingsMenus;
+- (void)refreshForSettingsController:(UIViewController *)controller;
+- (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
+- (void)openQuickControls;
+- (void)openProfileMusicPicker;
+- (void)profileMusicButtonTapped:(id)sender;
+- (BOOL)installAnchoredFallbackForPage:(UIView * __unused)page;
+- (BOOL)isSettingsController:(UIViewController *)controller;
+- (BOOL)containsSettingsLabel:(UIView *)view;
+@end
 @class PTProfileMusicPickerController;
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
@@ -796,24 +812,6 @@ static void PTInstallLiquidGlassTabBarHook(void) {
 @end
 
 @interface PTProfileMusicPickerController : UITableViewController <UIDocumentPickerDelegate>
-@end
-
-@interface PTManager : NSObject
-@property(nonatomic,strong) UIButton *settingsEntry;
-@property(nonatomic,strong) NSTimer *settingsProbeTimer;
-+ (instancetype)shared;
-- (void)openSettings;
-- (void)refresh;
-- (void)startSettingsProbe;
-- (void)probeSettingsMenus;
-- (void)refreshForSettingsController:(UIViewController *)controller;
-- (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
-- (void)openQuickControls;
-- (void)openProfileMusicPicker;
-- (void)profileMusicButtonTapped:(id)sender;
-- (BOOL)installAnchoredFallbackForPage:(UIView * __unused)page;
-- (BOOL)isSettingsController:(UIViewController *)controller;
-- (BOOL)containsSettingsLabel:(UIView *)view;
 @end
 
 static UIColor *PTFireAccentColor(void) {
