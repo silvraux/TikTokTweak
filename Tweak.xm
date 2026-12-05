@@ -280,6 +280,86 @@ static char PTProfileHeaderIdentityTransformKey;
 static char PTProfileMusicButtonKey;
 static char PTInboxHostPreparedKey;
 static BOOL PTLayoutCapturePending=NO;
+static UIWindow *PTCaptureOverlayWindow=nil;
+static id PTCaptureOverlayTarget=nil;
+static NSUInteger PTCaptureOverlayGeneration=0;
+static NSString * const PTCaptureOverlayIdentifier=@"TikTokTweakDiagnosticsCapture";
+
+// Opt-in diagnostics affordance: a single floating button that captures the screen as it is right now,
+// so pages that are several navigations deep (and behind these settings) can be captured in place.
+@interface PTDiagnosticsCaptureWindow : UIWindow @end
+@implementation PTDiagnosticsCaptureWindow
+- (BOOL)canBecomeKeyWindow { return NO; }
+@end
+
+@interface PTCaptureOverlayRootView : UIView @end
+@implementation PTCaptureOverlayRootView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit=[super hitTest:point withEvent:event];
+    return hit==self ? nil : hit; // Everything except the button falls through to TikTok.
+}
+@end
+
+@interface PTDiagnosticsCaptureHandler : NSObject
+- (void)captureTapped:(UIButton *)sender;
+@end
+@implementation PTDiagnosticsCaptureHandler
+- (void)captureTapped:(UIButton *)sender {
+    PTCaptureOverlayWindow.hidden=YES;
+    NSError *error=nil;
+    BOOL saved=PTCaptureLocalLayoutDiagnostics(&error);
+    [NSUserDefaults.standardUserDefaults setBool:saved forKey:PTLayoutCaptureSavedKey];
+    [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:PTLayoutCaptureDateKey];
+    if (error.localizedDescription.length) [NSUserDefaults.standardUserDefaults setObject:error.localizedDescription forKey:PTLayoutCaptureErrorKey];
+    else [NSUserDefaults.standardUserDefaults removeObjectForKey:PTLayoutCaptureErrorKey];
+    PTCaptureOverlayGeneration++;
+    PTCaptureOverlayWindow=nil; PTCaptureOverlayTarget=nil;
+    PTPresentDiagnosticsResult(saved,error);
+}
+@end
+
+static BOOL PTCaptureOverlayVisible(void) { return PTCaptureOverlayWindow!=nil && !PTCaptureOverlayWindow.hidden; }
+static void PTSetCaptureOverlayVisible(BOOL visible) {
+    if (!visible) {
+        PTCaptureOverlayGeneration++;
+        PTCaptureOverlayWindow.hidden=YES;
+        PTCaptureOverlayWindow=nil; PTCaptureOverlayTarget=nil;
+        return;
+    }
+    if (PTCaptureOverlayVisible() || !PTIsTargetTikTokBuild()) return;
+    UIWindowScene *scene=nil;
+    for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
+        if ([candidate isKindOfClass:UIWindowScene.class] && candidate.activationState==UISceneActivationStateForegroundActive) { scene=(UIWindowScene *)candidate; break; }
+    }
+    if (!scene) return;
+    CGRect screen=scene.screen.bounds;
+    PTCaptureOverlayWindow=[[PTDiagnosticsCaptureWindow alloc] initWithWindowScene:scene];
+    PTCaptureOverlayWindow.windowLevel=UIWindowLevelAlert+1;
+    PTCaptureOverlayWindow.backgroundColor=UIColor.clearColor;
+    PTCaptureOverlayWindow.accessibilityIdentifier=PTCaptureOverlayIdentifier;
+    PTCaptureOverlayRootView *view=[[PTCaptureOverlayRootView alloc] initWithFrame:screen];
+    view.backgroundColor=UIColor.clearColor;
+    view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    UIViewController *root=[UIViewController new];
+    root.view=view;
+    PTCaptureOverlayWindow.rootViewController=root;
+    PTCaptureOverlayTarget=[PTDiagnosticsCaptureHandler new];
+    UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+    button.frame=CGRectMake(CGRectGetMaxX(screen)-132,CGRectGetMaxY(screen)-140,116,44);
+    button.backgroundColor=[UIColor colorWithWhite:0 alpha:.78];
+    button.layer.cornerRadius=22; button.layer.masksToBounds=YES;
+    [button setTitle:@"Capture now" forState:UIControlStateNormal];
+    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    button.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    button.accessibilityHint=@"Saves a local hierarchy capture of what is on screen right now.";
+    [button addTarget:PTCaptureOverlayTarget action:@selector(captureTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [view addSubview:button];
+    PTCaptureOverlayWindow.hidden=NO;
+    NSUInteger generation=++PTCaptureOverlayGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(180*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        if (generation==PTCaptureOverlayGeneration) PTSetCaptureOverlayVisible(NO);
+    });
+}
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
 static IMP PTOriginalLiquidGlassTabBarLayout=NULL;
@@ -876,7 +956,7 @@ static UIColor *PTFireAccentColor(void) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==0 ? 7 : (section==1 ? 3 : (section==2 ? 3 : 3));
+    return section==0 ? 7 : (section==1 ? 3 : (section==2 ? 4 : 3));
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[@"Appearance", @"Inbox", @"Diagnostics", @"About"][section];
@@ -922,7 +1002,8 @@ static UIColor *PTFireAccentColor(void) {
         else { cell.textLabel.text=@"Remove Inbox Wallpaper"; cell.detailTextLabel.text=PTInboxWallpaperEnabled() ? @"Delete the locally saved image" : @"No wallpaper is currently selected"; destructive=PTInboxWallpaperEnabled(); }
     } else if (indexPath.section==2) {
         if (indexPath.row==0) { cell.textLabel.text=@"Local Layout Diagnostics"; cell.detailTextLabel.text=@"Capture and export local hierarchy information"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; }
-        else if (indexPath.row==1) { cell.textLabel.text=@"Capture Hierarchy"; cell.detailTextLabel.text=PTLayoutCapturePending ? @"Capture already scheduled" : @"Capture for a limited duration only"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; }
+        else if (indexPath.row==1) { cell.textLabel.text=@"Capture Hierarchy"; cell.detailTextLabel.text=PTLayoutCapturePending ? @"Capture already scheduled" : @"Capture in 10 seconds"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; }
+        else if (indexPath.row==2) { cell.textLabel.text=@"Capture Now Button"; cell.detailTextLabel.text=PTCaptureOverlayVisible() ? @"On · tap to hide the button" : @"Capture the current screen in place"; }
         else { cell.textLabel.text=@"Export Diagnostics"; cell.detailTextLabel.text=@"Share saved diagnostics locally"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; }
     } else {
         if (indexPath.row==0) { cell.textLabel.text=@"Welcome banner behavior"; cell.detailTextLabel.text=@"Show the local FireTok welcome banner once"; cell.selectionStyle=UITableViewCellSelectionStyleNone; }
@@ -949,7 +1030,8 @@ static UIColor *PTFireAccentColor(void) {
     else if (indexPath.section==1 && indexPath.row==2 && PTInboxWallpaperEnabled()) [self removeInboxWallpaper];
     else if (indexPath.section==2 && indexPath.row==0) [self viewLayoutDiagnostics];
     else if (indexPath.section==2 && indexPath.row==1) [self captureLayoutDiagnostics];
-    else if (indexPath.section==2 && indexPath.row==2) [self exportLayoutDiagnostics];
+    else if (indexPath.section==2 && indexPath.row==2) [self toggleCaptureOverlay];
+    else if (indexPath.section==2 && indexPath.row==3) [self exportLayoutDiagnostics];
 }
 - (void)fypLayoutChanged:(UISwitch *)sender { PTSetFYPLayoutEnabled(sender.on); [self.tableView reloadData]; if (sender.on) [self applyFYPLayoutNow]; }
 - (void)applyFYPLayoutNow {
@@ -960,6 +1042,18 @@ static UIColor *PTFireAccentColor(void) {
     if (PTLayoutCapturePending) return; PTLayoutCapturePending=YES; [self.tableView reloadData]; __weak typeof(self) weakSelf=self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(10*NSEC_PER_SEC)),dispatch_get_main_queue(),^{ NSError *error=nil; BOOL saved=PTCaptureLocalLayoutDiagnostics(&error); PTLayoutCapturePending=NO; [NSUserDefaults.standardUserDefaults setBool:saved forKey:PTLayoutCaptureSavedKey]; [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:PTLayoutCaptureDateKey]; if (error.localizedDescription.length) [NSUserDefaults.standardUserDefaults setObject:error.localizedDescription forKey:PTLayoutCaptureErrorKey]; else [NSUserDefaults.standardUserDefaults removeObjectForKey:PTLayoutCaptureErrorKey]; if (weakSelf.isViewLoaded && weakSelf.view.window) [weakSelf.tableView reloadData]; PTPresentDiagnosticsResult(saved,error); });
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Capture scheduled" message:@"Return to the screen you want to inspect. The one-shot capture finishes in 10 seconds." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)toggleCaptureOverlay {
+    if (!PTIsTargetTikTokBuild()) return;
+    BOOL visible=PTCaptureOverlayVisible();
+    PTSetCaptureOverlayVisible(!visible);
+    [self.tableView reloadData];
+    BOOL shown=PTCaptureOverlayVisible();
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:(shown ? @"Capture button shown" : @"Capture button hidden")
+        message:(shown ? @"Close these settings, open the page you want to inspect, and tap Capture now. The capture runs on that screen as it is; the button hides itself after a capture or after 3 minutes." : @"The on-screen capture button was removed.")
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)viewLayoutDiagnostics { NSError *error=nil; NSString *path=PTLocalLayoutDiagnosticsPath(); NSString *text=path.length ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&error] : nil; UIViewController *viewer=[UIViewController new]; viewer.title=@"Local layout diagnostics"; UITextView *textView=[[UITextView alloc] initWithFrame:CGRectZero]; textView.editable=NO; textView.selectable=YES; textView.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular]; textView.backgroundColor=UIColor.systemBackgroundColor; textView.textColor=UIColor.labelColor; textView.text=text ?: error.localizedDescription ?: PTLayoutCaptureStatus() ?: @"No capture saved yet."; viewer.view=textView; [self.navigationController pushViewController:viewer animated:YES]; }
 - (void)exportLayoutDiagnostics { NSString *path=PTLocalLayoutDiagnosticsPath(); if (!path.length || ![NSFileManager.defaultManager fileExistsAtPath:path]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"No diagnostics file" message:@"Capture a hierarchy first, then try again." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:alert animated:YES completion:nil]; return; } UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:path isDirectory:NO]] applicationActivities:nil]; share.excludedActivityTypes=@[UIActivityTypeAssignToContact,UIActivityTypeAddToReadingList]; UIPopoverPresentationController *popover=share.popoverPresentationController; if (popover) { popover.sourceView=self.view; popover.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMaxY(self.view.bounds)-80,1,1); } [self presentViewController:share animated:YES completion:nil]; }
