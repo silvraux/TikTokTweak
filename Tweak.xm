@@ -104,8 +104,26 @@ static void PTApplyProfileMusicToHeader(UIViewController *controller);
 static void PTProfileMusicButtonTapped(UIView *button);
 static void PTInstallProfileWallpaperHooks(void);
 
+// Full interface for PTManager (used before definition)
+@interface PTManager : NSObject
+@property (nonatomic, strong) UIButton *settingsEntry;
+@property (nonatomic, strong) NSTimer *settingsProbeTimer;
++ (instancetype)shared;
+- (void)openSettings;
+- (void)refresh;
+- (void)startSettingsProbe;
+- (void)probeSettingsMenus;
+- (void)refreshForSettingsController:(UIViewController *)controller;
+- (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
+- (void)openQuickControls;
+- (BOOL)installAnchoredFallbackForPage:(UIView *)page;
+- (BOOL)isSettingsController:(UIViewController *)controller;
+- (BOOL)containsSettingsLabel:(UIView *)view;
+- (void)openProfileMusicPicker;
+- (void)profileMusicButtonTapped:(UIButton *)button;
+@end
+
 // Forward declarations for classes used before definition
-@class PTManager;
 @class PTProfileMusicPickerController;
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
@@ -1277,7 +1295,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 }
 
 - (void)uploadSoundFile {
-    NSArray<UTType *> *contentTypes=@[[UTType typeWithFilenameExtension:@"mp3" conformingToType:UTType.audio], [UTType typeWithFilenameExtension:@"m4a" conformingToType:UTType.audio], [UTType typeWithFilenameExtension:@"wav" conformingToType:UTType.audio], UTType.audio];
+    NSArray<UTType *> *contentTypes=@[UTType.audio];
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:contentTypes asCopy:YES];
     picker.delegate=self;
     picker.allowsMultipleSelection=NO;
