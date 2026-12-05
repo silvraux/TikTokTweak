@@ -287,7 +287,7 @@ static char PTProfileHeaderIdentityBaseKey;
 static char PTProfileHeaderAvatarTransformKey;
 static char PTProfileHeaderIdentityTransformKey;
 static char PTProfileMusicButtonKey;
-static char PTProfileMusicInfoKey;
+static char __unused PTProfileMusicInfoKey;
 static BOOL PTLayoutCapturePending=NO;
 static IMP PTOriginalTableCellLayout=NULL;
 static IMP PTOriginalCollectionCellLayout=NULL;
