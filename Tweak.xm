@@ -104,7 +104,11 @@ static void PTProfileMusicButtonTapped(UIView *button);
 static void PTInstallProfileWallpaperHooks(void);
 
 // Forward declarations for classes used before definition
-@class PTManager;
+@interface PTManager : NSObject
++ (instancetype)shared;
+- (void)openProfileMusicPicker;
+- (void)profileMusicButtonTapped:(id)sender;
+@end
 @class PTProfileMusicPickerController;
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
@@ -1276,8 +1280,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 }
 
 - (void)uploadSoundFile {
-    NSArray<NSString *> *contentTypes=@[@"public.audio"];
-    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:contentTypes asCopy:YES];
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.audio"] inMode:UIDocumentPickerModeImport];
     picker.delegate=self;
     picker.allowsMultipleSelection=NO;
     [self presentViewController:picker animated:YES completion:nil];
