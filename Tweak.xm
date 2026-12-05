@@ -3,6 +3,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <math.h>
 #import <stdlib.h>
 
@@ -102,6 +103,10 @@ static void PTInstallProfileMusicButton(void);
 static void PTApplyProfileMusicToHeader(UIViewController *controller);
 static void PTProfileMusicButtonTapped(UIView *button);
 static void PTInstallProfileWallpaperHooks(void);
+
+// Forward declarations for classes used before definition
+@class PTManager;
+@class PTProfileMusicPickerController;
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
 static void PTInstallLiquidGlassTabBarHook(void);
@@ -635,8 +640,8 @@ static void PTInstallProfileHeaderOwnerHook(void) {
 }
 static void PTInstallProfileMusicButton(void) {
     if (!PTIsTargetTikTokBuild()) return;
-    Class cls=objc_getClass(@"TTKProfileHomeViewController");
-    if (!cls) cls=objc_getClass(@"TTKProfileHomeViewController_hmd_subfix_");
+    Class cls=NSClassFromString(@"TTKProfileHomeViewController");
+    if (!cls) cls=NSClassFromString(@"TTKProfileHomeViewController_hmd_subfix_");
     if (!cls) return;
     SEL selector=@selector(viewDidLayoutSubviews);
     Method method=PTDirectMethod(cls,selector);
@@ -661,7 +666,7 @@ static void PTApplyProfileMusicToHeader(UIViewController *controller) {
         button=[UIButton buttonWithType:UIButtonTypeSystem];
         [button setTitle:@"\U0001FAB5" forState:UIControlStateNormal];
         button.titleLabel.font=[UIFont systemFontOfSize:20];
-        [button addTarget:PTManager.shared action:@selector(profileMusicButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [button addTarget:[PTManager shared] action:@selector(profileMusicButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
         button.layer.cornerRadius=8;
         button.layer.masksToBounds=YES;
         button.backgroundColor=[UIColor systemBackgroundColor];
@@ -681,11 +686,7 @@ static void PTApplyProfileMusicToHeader(UIViewController *controller) {
 }
 
 static void PTProfileMusicButtonTapped(UIView *button) {
-    PTProfileMusicPickerController *picker=[[PTProfileMusicPickerController alloc] init];
-    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:picker];
-    nav.modalPresentationStyle=UIModalPresentationFormSheet;
-    UIViewController *top=PTTop();
-    if (top) [top presentViewController:nav animated:YES completion:nil];
+    [[PTManager shared] openProfileMusicPicker];
 }
 
 static void PTInstallProfileWallpaperHooks(void) {
@@ -1176,10 +1177,16 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 
 @implementation PTProfileMusicPickerController
 
+- (instancetype)init {
+    self=[super initWithStyle:UITableViewStyleGrouped];
+    if (self) {
+        self.title=@"Profile Music";
+    }
+    return self;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title=@"Profile Music";
-    self.tableView.style=UITableViewStyleGrouped;
     self.tableView.backgroundColor=[UIColor systemGroupedBackgroundColor];
     UIBarButtonItem *done=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(doneTapped:)];
     self.navigationItem.leftBarButtonItem=done;
@@ -1270,13 +1277,15 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 }
 
 - (void)uploadSoundFile {
-    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.audio"] inMode:UIDocumentPickerModeImport];
+    NSArray<UTType *> *contentTypes=@[[UTType typeWithFilenameExtension:@"mp3" conformingToType:UTType.audio], [UTType typeWithFilenameExtension:@"m4a" conformingToType:UTType.audio], [UTType typeWithFilenameExtension:@"wav" conformingToType:UTType.audio], UTType.audio];
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:contentTypes asCopy:YES];
     picker.delegate=self;
+    picker.allowsMultipleSelection=NO;
     [self presentViewController:picker animated:YES completion:nil];
 }
 
 - (void)saveMusic:(NSDictionary *)info {
-    NSMutableDictionary *mutable=[info mutableCopy];
+    NSMutableDictionary *mutableInfo=[info mutableCopy];
     if ([info[@"source"] isEqualToString:@"local"] && info[@"localPath"]) {
         NSString *src=info[@"localPath"];
         NSString *dst=PTProfileMusicPath();
@@ -1286,7 +1295,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
             [NSFileManager.defaultManager copyItemAtPath:src toPath:dst error:&error];
         }
     }
-    [[NSUserDefaults standardUserDefaults] setObject:mutable forKey:PTProfileMusicKey];
+    [[NSUserDefaults standardUserDefaults] setObject:mutableInfo forKey:PTProfileMusicKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
     [self dismissViewControllerAnimated:YES completion:nil];
     PTApplyProfileMusicToHeader(PTTop());
@@ -1298,7 +1307,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     if (urls.count==0) return;
     NSURL *url=urls.firstObject;
     NSError *error=nil;
-    NSData *data=[NSData dataWithContentsOfURL:url error:&error];
+    NSData *data=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&error];
     if (!data) {
         NSLog(@"TikTokTweak: failed to read audio file: %@", error.localizedDescription);
         return;
@@ -1417,7 +1426,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     PTInstallProfileMusicButton();
     UIViewController *top=PTTop();
     BOOL settingsPage=[self isSettingsController:top];
-    BOOL profilePage=[top isKindOfClass:objc_getClass("TTKProfileHomeViewController")];
+    BOOL profilePage=[top isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")];
     if (!top || (!settingsPage && !profilePage)) return;
     PTProfileBackgroundSettingsController *controller=[[PTProfileBackgroundSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     controller.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
@@ -1438,6 +1447,13 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 }
 - (void)profileMusicButtonTapped:(UIButton *)button {
     PTProfileMusicButtonTapped(button);
+}
+- (void)openProfileMusicPicker {
+    PTProfileMusicPickerController *picker=[[PTProfileMusicPickerController alloc] init];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:picker];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    UIViewController *top=PTTop();
+    if (top) [top presentViewController:nav animated:YES completion:nil];
 }
 - (void)refresh {
     PTInstallProfileMusicButton();
@@ -1545,7 +1561,7 @@ static UIControl *PTFindProfileMenuControl(UIView *view, UIView *root) {
 static void PTInstallProfileQuickControls(void) {
     if (!PTIsTargetTikTokBuild()) return;
     UIViewController *top=PTTop();
-    if (![top isKindOfClass:objc_getClass("TTKProfileHomeViewController")] || !top.isViewLoaded || !top.view.window) return;
+    if (![top isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")] || !top.isViewLoaded || !top.view.window) return;
     UIView *header=PTProfileWallpaperHostView(top);
     if (!header || CGRectGetWidth(header.bounds)<180 || CGRectGetHeight(header.bounds)<80) return;
     UIButton *button=objc_getAssociatedObject(header,&PTProfileQuickControlsKey);
@@ -1576,7 +1592,7 @@ static void PTInstallProfileQuickControls(void) {
 static void PTInstallProfileMenuLongPress(void) {
     if (!PTIsTargetTikTokBuild()) return;
     UIViewController *top=PTTop();
-    if (![top isKindOfClass:objc_getClass("TTKProfileHomeViewController")] || !top.isViewLoaded || !top.view.window) return;
+    if (![top isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")] || !top.isViewLoaded || !top.view.window) return;
     UIControl *menu=PTFindProfileMenuControl(top.view,top.view);
     if (!menu || objc_getAssociatedObject(menu,&PTProfileMenuLongPressKey)) return;
     UILongPressGestureRecognizer *gesture=[[UILongPressGestureRecognizer alloc] initWithTarget:PTManager.shared action:@selector(profileMenuLongPressed:)];
