@@ -93,6 +93,7 @@ static NSString *PTLayoutCaptureStatus(void) {
 static UIWindow *PTWindow(void);
 static UIViewController *PTTop(void);
 static void PTPresentDiagnosticsResult(BOOL saved, NSError *error);
+static void PTSetCaptureOverlayVisible(BOOL visible);
 static NSUInteger PTApplyFYPLayoutToVisibleRoots(void);
 static void PTRefreshInboxWallpaperViews(void);
 static UIView *PTInboxWallpaperHostView(UIViewController *controller);
@@ -292,29 +293,27 @@ static NSString * const PTCaptureOverlayIdentifier=@"TikTokTweakDiagnosticsCaptu
 - (BOOL)canBecomeKeyWindow { return NO; }
 @end
 
-@interface PTCaptureOverlayRootView : UIView @end
-@implementation PTCaptureOverlayRootView
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    UIView *hit=[super hitTest:point withEvent:event];
-    return hit==self ? nil : hit; // Everything except the button falls through to TikTok.
-}
-@end
-
 @interface PTDiagnosticsCaptureHandler : NSObject
 - (void)captureTapped:(UIButton *)sender;
 @end
 @implementation PTDiagnosticsCaptureHandler
 - (void)captureTapped:(UIButton *)sender {
-    PTCaptureOverlayWindow.hidden=YES;
+    UIWindow *window=PTCaptureOverlayWindow;
+    window.hidden=YES; // Out of the way for the snapshot, though it is excluded from capture either way.
     NSError *error=nil;
     BOOL saved=PTCaptureLocalLayoutDiagnostics(&error);
     [NSUserDefaults.standardUserDefaults setBool:saved forKey:PTLayoutCaptureSavedKey];
     [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:PTLayoutCaptureDateKey];
     if (error.localizedDescription.length) [NSUserDefaults.standardUserDefaults setObject:error.localizedDescription forKey:PTLayoutCaptureErrorKey];
     else [NSUserDefaults.standardUserDefaults removeObjectForKey:PTLayoutCaptureErrorKey];
-    PTCaptureOverlayGeneration++;
-    PTCaptureOverlayWindow=nil; PTCaptureOverlayTarget=nil;
-    PTPresentDiagnosticsResult(saved,error);
+    // Report in place, then step aside: an alert here would cover the page just captured and need a second tap.
+    NSUInteger generation=++PTCaptureOverlayGeneration;
+    [sender setTitle:(saved ? @"Saved" : @"Failed") forState:UIControlStateNormal];
+    sender.enabled=NO;
+    window.hidden=NO;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1200*NSEC_PER_MSEC)),dispatch_get_main_queue(),^{
+        if (generation==PTCaptureOverlayGeneration) PTSetCaptureOverlayVisible(NO);
+    });
 }
 @end
 
@@ -333,19 +332,16 @@ static void PTSetCaptureOverlayVisible(BOOL visible) {
     }
     if (!scene) return;
     CGRect screen=scene.screen.bounds;
+    CGRect frame=CGRectMake(CGRectGetMaxX(screen)-132,CGRectGetMaxY(screen)-140,116,44);
+    // The window covers exactly the button and stays below alert-level windows: nothing else on screen is
+    // covered, so TikTok and any alert that appears stay fully tappable while the button is up.
     PTCaptureOverlayWindow=[[PTDiagnosticsCaptureWindow alloc] initWithWindowScene:scene];
-    PTCaptureOverlayWindow.windowLevel=UIWindowLevelAlert+1;
+    PTCaptureOverlayWindow.windowLevel=UIWindowLevelAlert-1;
     PTCaptureOverlayWindow.backgroundColor=UIColor.clearColor;
     PTCaptureOverlayWindow.accessibilityIdentifier=PTCaptureOverlayIdentifier;
-    PTCaptureOverlayRootView *view=[[PTCaptureOverlayRootView alloc] initWithFrame:screen];
-    view.backgroundColor=UIColor.clearColor;
-    view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    UIViewController *root=[UIViewController new];
-    root.view=view;
-    PTCaptureOverlayWindow.rootViewController=root;
     PTCaptureOverlayTarget=[PTDiagnosticsCaptureHandler new];
     UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
-    button.frame=CGRectMake(CGRectGetMaxX(screen)-132,CGRectGetMaxY(screen)-140,116,44);
+    button.frame=CGRectMake(0,0,frame.size.width,frame.size.height);
     button.backgroundColor=[UIColor colorWithWhite:0 alpha:.78];
     button.layer.cornerRadius=22; button.layer.masksToBounds=YES;
     [button setTitle:@"Capture now" forState:UIControlStateNormal];
@@ -353,7 +349,10 @@ static void PTSetCaptureOverlayVisible(BOOL visible) {
     button.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     button.accessibilityHint=@"Saves a local hierarchy capture of what is on screen right now.";
     [button addTarget:PTCaptureOverlayTarget action:@selector(captureTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [view addSubview:button];
+    UIViewController *root=[UIViewController new];
+    root.view=button;
+    PTCaptureOverlayWindow.rootViewController=root;
+    PTCaptureOverlayWindow.frame=frame;
     PTCaptureOverlayWindow.hidden=NO;
     NSUInteger generation=++PTCaptureOverlayGeneration;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(180*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
@@ -965,7 +964,7 @@ static UIColor *PTFireAccentColor(void) {
     if (section==0) return @"FYP and profile options apply on this device only; TikTok's native controls stay interactive.";
     if (section==1) return @"The Inbox image is drawn behind TikTok's own Inbox content and never leaves this device.";
     if (section==2) return @"Captures are saved locally and are never uploaded automatically.";
-    return @"FireTok 1.0.7 • TikTok 47.6.0 (476038) • local only";
+    return @"FireTok 1.0.8 • TikTok 47.6.0 (476038) • local only";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSString *identifier=[NSString stringWithFormat:@"PTSettings-%ld-%ld",(long)indexPath.section,(long)indexPath.row];
@@ -1045,15 +1044,10 @@ static UIColor *PTFireAccentColor(void) {
 }
 - (void)toggleCaptureOverlay {
     if (!PTIsTargetTikTokBuild()) return;
-    BOOL visible=PTCaptureOverlayVisible();
-    PTSetCaptureOverlayVisible(!visible);
+    // No alert: this row is tapped on the way out of these settings, and an alert would have to be dismissed
+    // before the page to capture could be opened. The row's detail text reports the button's state.
+    PTSetCaptureOverlayVisible(!PTCaptureOverlayVisible());
     [self.tableView reloadData];
-    BOOL shown=PTCaptureOverlayVisible();
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:(shown ? @"Capture button shown" : @"Capture button hidden")
-        message:(shown ? @"Close these settings, open the page you want to inspect, and tap Capture now. The capture runs on that screen as it is; the button hides itself after a capture or after 3 minutes." : @"The on-screen capture button was removed.")
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)viewLayoutDiagnostics { NSError *error=nil; NSString *path=PTLocalLayoutDiagnosticsPath(); NSString *text=path.length ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&error] : nil; UIViewController *viewer=[UIViewController new]; viewer.title=@"Local layout diagnostics"; UITextView *textView=[[UITextView alloc] initWithFrame:CGRectZero]; textView.editable=NO; textView.selectable=YES; textView.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular]; textView.backgroundColor=UIColor.systemBackgroundColor; textView.textColor=UIColor.labelColor; textView.text=text ?: error.localizedDescription ?: PTLayoutCaptureStatus() ?: @"No capture saved yet."; viewer.view=textView; [self.navigationController pushViewController:viewer animated:YES]; }
 - (void)exportLayoutDiagnostics { NSString *path=PTLocalLayoutDiagnosticsPath(); if (!path.length || ![NSFileManager.defaultManager fileExistsAtPath:path]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"No diagnostics file" message:@"Capture a hierarchy first, then try again." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:alert animated:YES completion:nil]; return; } UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:path isDirectory:NO]] applicationActivities:nil]; share.excludedActivityTypes=@[UIActivityTypeAssignToContact,UIActivityTypeAddToReadingList]; UIPopoverPresentationController *popover=share.popoverPresentationController; if (popover) { popover.sourceView=self.view; popover.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMaxY(self.view.bounds)-80,1,1); } [self presentViewController:share animated:YES completion:nil]; }
