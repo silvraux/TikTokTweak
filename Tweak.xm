@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <PhotosUI/PhotosUI.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -104,11 +105,7 @@ static void PTProfileMusicButtonTapped(UIView *button);
 static void PTInstallProfileWallpaperHooks(void);
 
 // Forward declarations for classes used before definition
-@interface PTManager : NSObject
-+ (instancetype)shared;
-- (void)openProfileMusicPicker;
-- (void)profileMusicButtonTapped:(id)sender;
-@end
+@class PTManager;
 @class PTProfileMusicPickerController;
 static void PTInstallSettingsEntryHooks(void);
 static void PTInstallProfileMenuLongPress(void);
@@ -812,7 +809,9 @@ static void PTInstallLiquidGlassTabBarHook(void) {
 - (void)refreshForSettingsController:(UIViewController *)controller;
 - (void)profileMenuLongPressed:(UILongPressGestureRecognizer *)gesture;
 - (void)openQuickControls;
-- (BOOL)installAnchoredFallbackForPage:(UIView *)page;
+- (void)openProfileMusicPicker;
+- (void)profileMusicButtonTapped:(id)sender;
+- (BOOL)installAnchoredFallbackForPage:(UIView * __unused)page;
 - (BOOL)isSettingsController:(UIViewController *)controller;
 - (BOOL)containsSettingsLabel:(UIView *)view;
 @end
@@ -1280,7 +1279,7 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
 }
 
 - (void)uploadSoundFile {
-    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.audio"] inMode:UIDocumentPickerModeImport];
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeAudio] asCopy:YES];
     picker.delegate=self;
     picker.allowsMultipleSelection=NO;
     [self presentViewController:picker animated:YES completion:nil];
@@ -1490,10 +1489,10 @@ static UIView *PTFindSettingsAnchorRow(UIView *anchor, UIScrollView **scrollOut)
     }
     CGRect rowRect=[row convertRect:row.bounds toView:scroll];
     CGFloat width=CGRectGetWidth(rowRect);
-    CGFloat x=CGRectGetMinX(rowRect);
+    __unused CGFloat x=CGRectGetMinX(rowRect);
     if (width<CGRectGetWidth(scroll.bounds)*.5) { x=16; width=MAX(0,CGRectGetWidth(scroll.bounds)-32); }
-    CGFloat height=MAX(52,CGRectGetHeight(rowRect));
-    CGFloat y=CGRectGetMaxY(rowRect)+1;
+    __unused CGFloat height=MAX(52,CGRectGetHeight(rowRect));
+    __unused CGFloat y=CGRectGetMaxY(rowRect)+1;
     self.settingsEntry.frame=CGRectMake(x,y,width,height);
     if (self.settingsEntry.superview!=scroll) {
         [self.settingsEntry removeFromSuperview];
