@@ -102,6 +102,7 @@ static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTApplyProfileHeaderLayout(UIViewController *controller);
 static void PTApplyProfileMusicToHeader(UIViewController *controller);
 static void PTProfileMusicButtonTapped(UIView *button);
+static void PTApplyFYPLayout(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
 
 // Forward declarations for classes used before definition
@@ -721,16 +722,19 @@ static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated
     PTApplyProfileWallpaper((UIViewController *)self);
     PTApplyProfileHeaderLayout((UIViewController *)self);
     PTApplyProfileMusicToHeader((UIViewController *)self);
+    PTApplyFYPLayout((UIViewController *)self);
 }
 static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileWallpaperViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileWallpaperViewDidLayoutSubviews)(self,_cmd);
     PTApplyProfileWallpaper((UIViewController *)self);
     PTApplyProfileHeaderLayout((UIViewController *)self);
     PTApplyProfileMusicToHeader((UIViewController *)self);
+    PTApplyFYPLayout((UIViewController *)self);
 }
 static void PTProfileHeaderOwnerViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileHeaderOwnerViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileHeaderOwnerViewDidLayoutSubviews)(self,_cmd);
     PTApplyProfileHeaderLayout((UIViewController *)self);
+    PTApplyFYPLayout((UIViewController *)self);
 }
 static void PTInstallProfileHeaderOwnerHook(void) {
     if (!PTIsTargetTikTokBuild() || PTOriginalProfileHeaderOwnerViewDidLayoutSubviews) return;
@@ -1659,11 +1663,18 @@ static void PTHideFYPSubtitleViews(UIView *view) {
     BOOL isSubtitle=[className rangeOfString:@"Subtitle" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
         [className rangeOfString:@"ClosedCaption" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
         [className rangeOfString:@"Caption" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
-        [identifier containsString:@"subtitle"] || [identifier containsString:@"caption"] ||
+        [identifier containsString:@"subtitle"] || [identifier containsString:@"subtitle_box"] ||
+        [identifier containsString:@"caption"] ||
         [accessibilityLabel containsString:@"subtitle"] || [accessibilityLabel containsString:@"closed caption"];
     BOOL isDescription=[className rangeOfString:@"Description" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
         [identifier containsString:@"description"] || [accessibilityLabel containsString:@"description"];
-    if (isSubtitle && !isDescription) view.hidden=YES;
+    if (isSubtitle && !isDescription) {
+        view.hidden=YES;
+        view.alpha=0;
+        view.userInteractionEnabled=NO;
+        view.isAccessibilityElement=NO;
+        view.accessibilityElementsHidden=YES;
+    }
     for (UIView *subview in view.subviews) PTHideFYPSubtitleViews(subview);
 }
 static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {

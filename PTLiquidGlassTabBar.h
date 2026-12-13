@@ -6,6 +6,8 @@
 @property(nonatomic,strong) UIVisualEffectView *materialView;
 @property(nonatomic,strong) CAShapeLayer *ledRim;
 @property(nonatomic,strong) CAShapeLayer *ledChase;
+@property(nonatomic,strong) CAGradientLayer *rgbFlow;
+@property(nonatomic,strong) CAShapeLayer *rgbMask;
 @property(nonatomic,assign) BOOL darkMaterial;
 - (void)updateDarkMaterial:(BOOL)dark;
 @end
@@ -84,6 +86,38 @@
         ledFlow.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
         [_ledChase addAnimation:ledFlow forKey:@"TikTokTweakLEDFlow"];
         [self.layer addSublayer:_ledChase];
+        // A conic gradient follows the capsule perimeter. The mask keeps the
+        // color movement on the rim instead of covering the native tab items.
+        _rgbFlow=[CAGradientLayer layer];
+        _rgbFlow.type=kCAGradientLayerConic;
+        _rgbFlow.startPoint=CGPointMake(.5,.5);
+        _rgbFlow.endPoint=CGPointMake(.5,0);
+        _rgbFlow.colors=@[
+            (id)[UIColor colorWithRed:1 green:.08 blue:.22 alpha:.95].CGColor,
+            (id)[UIColor colorWithRed:1 green:.72 blue:.05 alpha:.95].CGColor,
+            (id)[UIColor colorWithRed:.15 green:1 blue:.32 alpha:.95].CGColor,
+            (id)[UIColor colorWithRed:.05 green:.78 blue:1 alpha:.95].CGColor,
+            (id)[UIColor colorWithRed:.35 green:.18 blue:1 alpha:.95].CGColor,
+            (id)[UIColor colorWithRed:1 green:.08 blue:.72 alpha:.95].CGColor,
+            (id)[UIColor colorWithRed:1 green:.08 blue:.22 alpha:.95].CGColor
+        ];
+        _rgbFlow.locations=@[@0,@.17,@.34,@.51,@.68,@.84,@1];
+        _rgbFlow.opacity=.86;
+        _rgbMask=[CAShapeLayer layer];
+        _rgbMask.fillColor=UIColor.clearColor.CGColor;
+        _rgbMask.strokeColor=UIColor.whiteColor.CGColor;
+        _rgbMask.lineWidth=2.2;
+        _rgbMask.fillRule=kCAFillRuleEvenOdd;
+        _rgbFlow.mask=_rgbMask;
+        CABasicAnimation *rgbRotation=[CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        rgbRotation.fromValue=@0;
+        rgbRotation.toValue=@(M_PI*2);
+        rgbRotation.duration=3.8;
+        rgbRotation.repeatCount=HUGE_VALF;
+        rgbRotation.removedOnCompletion=NO;
+        rgbRotation.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        [_rgbFlow addAnimation:rgbRotation forKey:@"TikTokTweakRGBFlow"];
+        [self.layer addSublayer:_rgbFlow];
         [self updateDarkMaterial:YES];
     }
     return self;
@@ -106,6 +140,9 @@
     self.ledRim.path=ledPath.CGPath;
     self.ledChase.frame=self.bounds;
     self.ledChase.path=ledPath.CGPath;
+    self.rgbFlow.frame=self.bounds;
+    self.rgbMask.frame=self.bounds;
+    self.rgbMask.path=ledPath.CGPath;
 }
 @end
 

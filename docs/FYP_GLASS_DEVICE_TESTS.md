@@ -8,7 +8,7 @@ Replace the previous injected TikTokTweak binary; do not load both versions. Ful
 
 On the exact requested build, confirm Community, Following, and For You stay native with no overlap. Confirm the status bar remains clear and the enlarged upper-left artifact is gone. Check creator text, video, and all action controls retain native sizes and ownership. Swipe through multiple pages, including reused cells, then switch between FYP, Inbox, Profile, and Settings. Check no stale or duplicated controls remain. Repeat with light and dark appearance, size/orientation changes supported by TikTok, and background/foreground transitions.
 
-The requested left action rail and right creator/caption block are implemented as group transforms on the verified `TTKFeedInteractionStackView` containers. Acceptance still requires exact-device testing; compilation and hierarchy evidence alone are not runtime proof.
+The left action rail and right creator/caption block are implemented as group transforms on the verified `TTKFeedInteractionStackView` containers. The same pass runs for feed roots hosted by profile video pages, and subtitle containers are hidden and made noninteractive. Acceptance still requires exact-device testing; compilation and hierarchy evidence alone are not runtime proof.
 
 ## Capsule
 
@@ -16,7 +16,7 @@ Verify a centered rounded capsule appears behind all five native tab items. Ther
 
 Tap Home, Friends, Create, Inbox, and Profile, including the outer edges of each native hit area. Confirm all native actions behave unchanged, including Create. Neither the capsule nor underline should be a VoiceOver focus target. Check VoiceOver still identifies native tabs and feed controls.
 
-Repeat in light/dark mode and after tab switches, FYP swipes, supported rotation/size changes, and foregrounding. Verify there is exactly one capsule and underline. Enable Reduce Transparency: the capsule should be removed and the saved native appearance restored. Disable it: the capsule should return. Native tab-bar bounds, native item frames, icon/title colors, and target/actions must not be changed by the tweak.
+Repeat in light/dark mode and after tab switches, FYP swipes, supported rotation/size changes, and foregrounding. Verify there is exactly one capsule and underline, and that the RGB rim flows continuously without covering native tab controls. Enable Reduce Transparency: the capsule should be removed and the saved native appearance restored. Disable it: the capsule should return. Native tab-bar bounds, native item frames, icon/title colors, and target/actions must not be changed by the tweak.
 
 The active bar is a custom `TTKTabBar`, not a standard five-item `UITabBar`. The implementation targets that exact class and the verified `TTKTabBarBlurView` background only; it does not discover tabs by screen coordinates or alter their hierarchy.
 

@@ -42,13 +42,13 @@ A successful CI build is not an on device test. Check the profile background UI 
 
 ## FYP safety rollback and glass capsule
 
-The coordinate and text based FYP rearrangement from `103da99` has been removed. `PTApplyFYPLayout` does nothing until an on device hierarchy identifies the actual root, video, action stack, and creator or caption containers for this build.
+The FYP layout uses the verified interaction root, video, action stack, and creator or caption containers for this build. The same layout pass also runs when TikTok displays a user's videos from their profile, so the action buttons use the same left rail in both places.
 
-This patch does not implement or claim a verified left action rail or right caption block. Native FYP views, constraints, transforms, targets, actions, and accessibility remain unchanged.
+The action controls move as one native group to the left side. The creator block stays on the right. Native buttons, targets, actions, and accessibility remain owned by TikTok. The subtitle box is hidden and made noninteractive when the layout is active.
 
 Fully quit and relaunch TikTok after replacing the injected dylib. The previous binary did not record original parents or constraints, so its live mutations cannot be repaired safely in place. Do not inject the old and new binaries together.
 
-The bottom capsule uses a public API ultra thin blur and material approximation of Liquid Glass. It is not Apple's native Liquid Glass implementation. A light blue LED rim surrounds the capsule, with a chased highlight moving along it. A small blue LED rises above the Create tab. Both are decorative, non interactive layers and are removed with the capsule.
+The bottom capsule uses a public API ultra thin blur and material approximation of Liquid Glass. It is not Apple's native Liquid Glass implementation. A light blue LED rim surrounds the capsule, with a chased highlight moving along it. A masked RGB light flows around the rim. A small blue LED rises above the Create tab. These are decorative, non interactive layers and are removed with the capsule.
 
 On TikTok 47.6.0, build 476038, the capsule attaches only to a verified five control native host. The host is either a public `UITabBar` or TikTok's exact `TTKTabBar` under `TTKTabBarController_hmd_subfix_`. The tweak does not move, resize, replace, or intercept any native tab control.
 
@@ -64,7 +64,7 @@ Open **Settings and privacy, then FireTok, then FireTok settings, then Local lay
 
 After the one shot capture, choose **Export saved diagnostics**, then choose **Save to Files** in the standard iOS share sheet. You do not need to copy the long viewer text. Nothing is uploaded or synced automatically. See [the diagnostic guide](docs/LOCAL_LAYOUT_DIAGNOSTICS.md) for scope and limitations.
 
-The left rail implementation must wait for that evidence. A successful hosted build verifies compilation and packaging only. No exact device acceptance test or after screenshot has been produced here. Use [the device checklist](docs/FYP_GLASS_DEVICE_TESTS.md) before treating the capsule or native FYP restoration as validated.
+The left rail and profile video layout still need exact device validation. A successful hosted build verifies compilation and packaging only. No exact device acceptance test or after screenshot has been produced here. Use [the device checklist](docs/FYP_GLASS_DEVICE_TESTS.md) before treating the capsule, profile layout, or native FYP restoration as validated.
 
 ## Profile music
 
