@@ -76,9 +76,13 @@ Profile music adds a music button to the right of the bio on your own TikTok pro
 
 The selection is stored locally in `NSUserDefaults` under `pt_profile_music`. The music button appears only on the signed in user's own profile, never on another user's profile.
 
+## Comment-panel wallpaper
+
+The **Comments** section of FireTok settings lets you choose, adjust, or remove a local comment-panel wallpaper. The image is stored in TikTok's Documents directory and rendered behind a conservatively detected comment container; the module leaves child controls and comment content untouched. It is gated to TikTok 47.6.0 build 476038. TikTok's private class names may differ, so the feature requires exact-device validation and may remain inactive if no eligible panel is found. See the [feature notes](features/comment-wallpaper/README.md) and [device checklist](docs/COMMENT_WALLPAPER_TESTS.md).
+
 ## Local preferences export
 
-The FireTok settings menu includes **Export Local Preferences** under About. It creates a shareable JSON file containing the current FYP and profile-background toggles, wallpaper opacity values, and welcome-banner preference. The export is user initiated and excludes image/audio files, diagnostics, account information, and credentials. Sharing is handled by the standard iOS share sheet; no automatic upload or import is performed.
+The FireTok settings menu includes **Export Local Preferences** under About. It creates a shareable JSON file containing the current FYP and profile-background toggles, wallpaper opacity values, and welcome-banner preference. The export is user initiated and excludes image/audio files, diagnostics, account information, and credentials; it includes the comment-wallpaper opacity preference. Sharing is handled by the standard iOS share sheet; no automatic upload or import is performed.
 
 ## Limitations
 
