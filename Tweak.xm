@@ -959,7 +959,7 @@ static UIColor *PTFireAccentColor(void) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==0 ? 7 : (section==1 ? 3 : (section==2 ? 4 : 3));
+    return section==0 ? 7 : (section==1 ? 3 : (section==2 ? 4 : 4));
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[@"Appearance", @"Inbox", @"Diagnostics", @"About"][section];
@@ -1015,7 +1015,8 @@ static UIColor *PTFireAccentColor(void) {
             cell.detailTextLabel.text=@"Local UI option; TikTok controls eligibility";
             UISwitch *toggle=[UISwitch new]; toggle.on=PTGateEnabled() && PTProfileBackgroundHooksInstalled(); toggle.enabled=PTIsTargetTikTokBuild() && PTProfileBackgroundHooksInstalled(); toggle.onTintColor=PTFireAccentColor();
             [toggle addTarget:self action:@selector(gateChanged:) forControlEvents:UIControlEventValueChanged]; cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
-        } else { cell.textLabel.text=@"FireTok version/build"; cell.detailTextLabel.text=@"TikTok 47.6.0 (476038) • local-only"; cell.selectionStyle=UITableViewCellSelectionStyleNone; }
+        } else if (indexPath.row==2) { cell.textLabel.text=@"FireTok version/build"; cell.detailTextLabel.text=@"TikTok 47.6.0 (476038) • local-only"; cell.selectionStyle=UITableViewCellSelectionStyleNone; }
+        else { cell.textLabel.text=@"Export Local Preferences"; cell.detailTextLabel.text=@"Share a JSON backup of FireTok toggles and opacity values"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; }
     }
     cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
     cell.textLabel.textColor=destructive ? UIColor.systemRedColor : UIColor.labelColor;
@@ -1035,6 +1036,43 @@ static UIColor *PTFireAccentColor(void) {
     else if (indexPath.section==2 && indexPath.row==1) [self captureLayoutDiagnostics];
     else if (indexPath.section==2 && indexPath.row==2) [self toggleCaptureOverlay];
     else if (indexPath.section==2 && indexPath.row==3) [self exportLayoutDiagnostics];
+    else if (indexPath.section==3 && indexPath.row==3) [self exportLocalPreferences];
+}
+- (void)exportLocalPreferences {
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    NSDictionary *backup=@{
+        @"formatVersion": @1,
+        @"exportedAt": [NSISO8601DateFormatter.new stringFromDate:NSDate.date],
+        @"tiktokBuild": @"47.6.0 (476038)",
+        @"preferences": @{
+            PTFYPLayoutEnabledKey: @(PTFYPLayoutEnabled()),
+            PTGatePreferenceKey: @(PTGateEnabled()),
+            PTInboxWallpaperOpacityKey: @(PTInboxWallpaperOpacity()),
+            PTProfileWallpaperOpacityKey: @(PTProfileWallpaperOpacity()),
+            PTWelcomeShownKey: @([defaults boolForKey:PTWelcomeShownKey])
+        },
+        @"note": @"Local display preferences only. Media, diagnostics, account details, and credentials are not included."
+    };
+    NSError *error=nil;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:backup options:NSJSONWritingPrettyPrinted error:&error];
+    if (!data) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't export preferences" message:error.localizedDescription ?: @"The JSON backup could not be created." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"FireTok-Preferences.json"]];
+    if (![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save preferences" message:error.localizedDescription ?: @"The JSON backup could not be written." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    share.excludedActivityTypes=@[UIActivityTypeAssignToContact,UIActivityTypeAddToReadingList];
+    UIPopoverPresentationController *popover=share.popoverPresentationController;
+    if (popover) { popover.sourceView=self.view; popover.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMidY(self.view.bounds),1,1); }
+    [self presentViewController:share animated:YES completion:nil];
 }
 - (void)fypLayoutChanged:(UISwitch *)sender { PTSetFYPLayoutEnabled(sender.on); [self.tableView reloadData]; if (sender.on) [self applyFYPLayoutNow]; }
 - (void)applyFYPLayoutNow {
