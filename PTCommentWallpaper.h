@@ -57,7 +57,11 @@ static void PTRestoreCommentWallpaperHost(UIView *host) {
 }
 
 static void PTApplyCommentWallpaperToHost(UIView *host) {
-    if (!PTIsTargetTikTokBuild() || !PTCommentWallpaperIsVisibleHost(host) || PTHasCommentWallpaperHostAncestor(host)) return;
+    if (!PTIsTargetTikTokBuild()) return;
+    if (!PTCommentWallpaperIsVisibleHost(host) || PTHasCommentWallpaperHostAncestor(host)) {
+        if (objc_getAssociatedObject(host,&PTCommentWallpaperImageViewKey)) PTRestoreCommentWallpaperHost(host);
+        return;
+    }
     NSString *path=PTCommentWallpaperEnabled() ? PTCommentWallpaperPath() : nil;
     if (!path.length) {
         PTRestoreCommentWallpaperHost(host);

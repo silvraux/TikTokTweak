@@ -61,6 +61,7 @@ class ProjectContracts(unittest.TestCase):
         self.assertIn("PTMethodHasSimpleSignature(method,'v')", module)
         self.assertIn("@\"cell\"", module)
         self.assertIn("PTCommentWallpaperLastClassCount", module)
+        self.assertIn("PTRestoreCommentWallpaperHost(host)", module)
         self.assertIn("section==4 && indexPath.row==0", source)
         for forbidden in ("NSURLSession", "NSURLConnection", "uploadTask", "TikTok comment text"):
             self.assertNotIn(forbidden, module)
