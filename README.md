@@ -76,6 +76,10 @@ Profile music adds a music button to the right of the bio on your own TikTok pro
 
 The selection is stored locally in `NSUserDefaults` under `pt_profile_music`. The music button appears only on the signed in user's own profile, never on another user's profile.
 
+## Local preferences export
+
+The FireTok settings menu includes **Export Local Preferences** under About. It creates a shareable JSON file containing the current FYP and profile-background toggles, wallpaper opacity values, and welcome-banner preference. The export is user initiated and excludes image/audio files, diagnostics, account information, and credentials. Sharing is handled by the standard iOS share sheet; no automatic upload or import is performed.
+
 ## Limitations
 
 Maps, region spoofing, local banner mockups, and unrelated utility features are not included.

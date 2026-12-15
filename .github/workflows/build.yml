@@ -12,6 +12,9 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Run repository contract tests
+        run: python3 -m unittest discover -s tests -v
+
       - name: Setup Theos
         uses: waruhachi/theos-action@v2.6.6
         with:
