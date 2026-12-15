@@ -36,6 +36,17 @@ class ProjectContracts(unittest.TestCase):
         self.assertNotIn("username", export.lower())
         self.assertNotIn("password", export.lower())
 
+    def test_fyp_layout_uses_stable_root_coordinates_and_noninteractive_glass(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        layout = source.split("static BOOL PTApplyFYPLayoutToInteractionRoot(", 1)[1].split("static void PTApplyFYPLayout(", 1)[0]
+        self.assertIn("PTFYPBaseCenterInRoot", layout)
+        self.assertIn("PTSetFYPGroupCenterInRoot", layout)
+        self.assertNotIn("CGAffineTransformTranslate", layout)
+        glass = source.split("static UIVisualEffectView *PTFYPGlassBackdrop", 1)[1].split("static UIView *PTFindFYPSearchLabel", 1)[0]
+        self.assertIn("TikTokTweakFYPActionGlass", glass)
+        self.assertIn("glass.userInteractionEnabled=NO", glass)
+        self.assertIn("glass.accessibilityElementsHidden=YES", glass)
+
     def test_ci_runs_contract_tests(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text()
         self.assertIn("python3 -m unittest discover -s tests -v", workflow)

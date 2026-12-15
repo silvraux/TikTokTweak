@@ -44,7 +44,7 @@ A successful CI build is not an on device test. Check the profile background UI 
 
 The FYP layout uses the verified interaction root, video, action stack, and creator or caption containers for this build. The same layout pass also runs when TikTok displays a user's videos from their profile, so the action buttons use the same left rail in both places.
 
-The action controls move as one native group to the left side. The creator block stays on the right. Native buttons, targets, actions, and accessibility remain owned by TikTok. The subtitle box is hidden and made noninteractive when the layout is active.
+The action controls move as one native group to the left side, with a noninteractive, accessibility-hidden ultra-thin material glass plate behind them. The creator block stays on the right. Positioning is applied in verified feed-root coordinates rather than transformed view frames, to avoid cumulative/downward drift across layout passes. Native buttons, targets, and actions remain owned by TikTok. The subtitle box is hidden and made noninteractive when the layout is active.
 
 Fully quit and relaunch TikTok after replacing the injected dylib. The previous binary did not record original parents or constraints, so its live mutations cannot be repaired safely in place. Do not inject the old and new binaries together.
 

@@ -6,6 +6,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 #import <stdlib.h>
+#import <stdint.h>
 
 static NSString * const PTGatePreferenceKey = @"pt_profile_bg_gate";
 static NSString * const PTInboxWallpaperOpacityKey = @"pt_inbox_wallpaper_opacity";
@@ -1633,7 +1634,9 @@ static void PTPresentDiagnosticsResult(BOOL saved, NSError *error) {
     });
 }
 static char PTFYPBaseTransformKey;
-static char PTFYPBaseFrameKey;
+static char PTFYPBaseCenterInRootKey;
+static char PTFYPBaseParentIdentityKey;
+static char PTFYPGlassBackdropKey;
 static char PTFYPLayoutRootKey;
 static char PTFYPBurstScheduledKey;
 static BOOL PTViewHasExactClass(UIView *view, NSString *className) {
@@ -1666,11 +1669,46 @@ static BOOL PTIsFYPInteractionStack(UIView *view) {
     return [className isEqualToString:@"TTKFeedInteractionStackView"] ||
         [className isEqualToString:@"TTKFeedRightInteractionStackView"];
 }
-static void PTApplyFYPGroupTransform(UIView *group, CGRect baseFrame, CGAffineTransform baseTransform, CGPoint targetOrigin) {
-    if (!group) return;
-    CGFloat dx=targetOrigin.x-CGRectGetMinX(baseFrame);
-    CGFloat dy=targetOrigin.y-CGRectGetMinY(baseFrame);
-    group.transform=CGAffineTransformTranslate(baseTransform,dx,dy);
+static CGPoint PTFYPBaseCenterInRoot(UIView *view, UIView *root, char *centerKey, char *parentKey, char *transformKey) {
+    UIView *parent=view.superview;
+    uintptr_t parentIdentity=(uintptr_t)(__bridge void *)parent;
+    NSNumber *storedParent=objc_getAssociatedObject(view,parentKey);
+    if (!objc_getAssociatedObject(view,centerKey) || storedParent.unsignedLongLongValue!=(unsigned long long)parentIdentity) {
+        CGPoint center=parent ? [parent convertPoint:view.center toView:root] : view.center;
+        objc_setAssociatedObject(view,centerKey,[NSValue valueWithCGPoint:center],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view,parentKey,@((unsigned long long)parentIdentity),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view,transformKey,[NSValue valueWithCGAffineTransform:view.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return [objc_getAssociatedObject(view,centerKey) CGPointValue];
+}
+static void PTSetFYPGroupCenterInRoot(UIView *view, UIView *root, CGPoint center, char *transformKey) {
+    if (!view.superview) return;
+    NSValue *base=objc_getAssociatedObject(view,transformKey);
+    view.transform=base ? base.CGAffineTransformValue : CGAffineTransformIdentity;
+    view.center=[view.superview convertPoint:center fromView:root];
+}
+static UIVisualEffectView *PTFYPGlassBackdrop(UIView *actions) {
+    UIVisualEffectView *glass=objc_getAssociatedObject(actions,&PTFYPGlassBackdropKey);
+    if (glass && glass.superview!=actions.superview) {
+        [glass removeFromSuperview];
+        glass=nil;
+    }
+    if (!glass && actions.superview) {
+        glass=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+        glass.accessibilityIdentifier=@"TikTokTweakFYPActionGlass";
+        glass.userInteractionEnabled=NO;
+        glass.isAccessibilityElement=NO;
+        glass.accessibilityElementsHidden=YES;
+        glass.layer.cornerCurve=kCACornerCurveContinuous;
+        glass.layer.cornerRadius=18;
+        glass.layer.borderWidth=.7;
+        glass.layer.borderColor=[UIColor colorWithWhite:1 alpha:.26].CGColor;
+        glass.contentView.backgroundColor=[UIColor colorWithWhite:.08 alpha:.12];
+        glass.clipsToBounds=YES;
+        [actions.superview insertSubview:glass belowSubview:actions];
+        objc_setAssociatedObject(actions,&PTFYPGlassBackdropKey,glass,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return glass;
 }
 static UIView *PTFindFYPSearchLabel(UIView *view) {
     if (!view || view.hidden || view.alpha<.05) return nil;
@@ -1726,36 +1764,42 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     while (pending.count) {
         UIView *candidate=pending.lastObject;
         [pending removeLastObject];
-        // TikTok 47.6.0 uses the generic stack for creator/caption and a distinct
-        // TTKFeedRightInteractionStackView for the live action controls.
         if (PTIsFYPInteractionStack(candidate)) {
             if (PTViewHasExactClass(candidate,@"TTKRightInteractionAreaBackgroundView")) actions=candidate;
             if (PTViewHasExactClass(candidate,@"AWEPlayInteractionAuthorView") && PTViewHasExactClass(candidate,@"AWEPlayInteractionDescriptionLabel")) creatorAndCaption=candidate;
         }
         [pending addObjectsFromArray:candidate.subviews];
     }
-    if (!actions || !creatorAndCaption || actions==creatorAndCaption) return NO;
+    if (!actions || !creatorAndCaption || actions==creatorAndCaption || !actions.superview || !creatorAndCaption.superview) return NO;
     UIView *searchLabel=PTFindFYPSearchLabel(interactionRoot);
     UIView *search=searchLabel ? PTFindFYPSearchContainer(searchLabel,interactionRoot) : nil;
-    if (!objc_getAssociatedObject(actions,&PTFYPBaseTransformKey)) {
-        objc_setAssociatedObject(actions,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:actions.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(actions,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:actions.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (!objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey)) {
-        objc_setAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey,[NSValue valueWithCGAffineTransform:creatorAndCaption.transform],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(creatorAndCaption,&PTFYPBaseFrameKey,[NSValue valueWithCGRect:creatorAndCaption.frame],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    CGPoint actionBaseCenter=PTFYPBaseCenterInRoot(actions,interactionRoot,&PTFYPBaseCenterInRootKey,&PTFYPBaseParentIdentityKey,&PTFYPBaseTransformKey);
+    (void)PTFYPBaseCenterInRoot(creatorAndCaption,interactionRoot,&PTFYPBaseCenterInRootKey,&PTFYPBaseParentIdentityKey,&PTFYPBaseTransformKey);
+    NSValue *actionTransformValue=objc_getAssociatedObject(actions,&PTFYPBaseTransformKey);
+    NSValue *captionTransformValue=objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey);
+    CGAffineTransform actionTransform=actionTransformValue ? actionTransformValue.CGAffineTransformValue : CGAffineTransformIdentity;
+    CGAffineTransform captionTransform=captionTransformValue ? captionTransformValue.CGAffineTransformValue : CGAffineTransformIdentity;
     CGRect rootBounds=interactionRoot.bounds;
-    CGRect actionFrame=[objc_getAssociatedObject(actions,&PTFYPBaseFrameKey) CGRectValue];
-    CGRect captionFrame=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseFrameKey) CGRectValue];
-    CGAffineTransform actionBase=[objc_getAssociatedObject(actions,&PTFYPBaseTransformKey) CGAffineTransformValue];
-    CGAffineTransform captionBase=[objc_getAssociatedObject(creatorAndCaption,&PTFYPBaseTransformKey) CGAffineTransformValue];
-    CGFloat leftX=MAX(8,CGRectGetMinX(rootBounds)+12);
-    CGFloat rightX=MAX(leftX+CGRectGetWidth(actionFrame)+12,CGRectGetMaxX(rootBounds)-CGRectGetWidth(captionFrame)-12);
-    CGFloat actionY=MIN(MAX(CGRectGetMinY(actionFrame),CGRectGetMinY(rootBounds)+150),CGRectGetMaxY(rootBounds)-CGRectGetHeight(actionFrame)-12);
-    CGFloat captionY=MIN(MAX(CGRectGetMinY(captionFrame),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12),CGRectGetMaxY(rootBounds)-CGRectGetHeight(captionFrame)-12);
-    PTApplyFYPGroupTransform(actions,actionFrame,actionBase,CGPointMake(leftX,actionY));
-    PTApplyFYPGroupTransform(creatorAndCaption,captionFrame,captionBase,CGPointMake(rightX,captionY));
+    CGSize actionSize=actions.bounds.size;
+    CGSize captionSize=creatorAndCaption.bounds.size;
+    CGFloat actionWidth=CGRectGetWidth(CGRectApplyAffineTransform((CGRect){CGPointZero,actionSize},actionTransform));
+    CGFloat actionHeight=CGRectGetHeight(CGRectApplyAffineTransform((CGRect){CGPointZero,actionSize},actionTransform));
+    CGFloat captionWidth=CGRectGetWidth(CGRectApplyAffineTransform((CGRect){CGPointZero,captionSize},captionTransform));
+    CGFloat captionHeight=CGRectGetHeight(CGRectApplyAffineTransform((CGRect){CGPointZero,captionSize},captionTransform));
+    CGFloat leftCenterX=CGRectGetMinX(rootBounds)+12+actionWidth*.5;
+    CGFloat maxActionCenterY=CGRectGetMaxY(rootBounds)-actionHeight*.5-12;
+    CGFloat actionCenterY=MIN(MAX(actionBaseCenter.y,CGRectGetMinY(rootBounds)+150),maxActionCenterY);
+    CGFloat rightCenterX=CGRectGetMaxX(rootBounds)-captionWidth*.5-12;
+    CGFloat captionCenterY=CGRectGetMaxY(rootBounds)-captionHeight*.5-12;
+    PTSetFYPGroupCenterInRoot(actions,interactionRoot,CGPointMake(leftCenterX,actionCenterY),&PTFYPBaseTransformKey);
+    PTSetFYPGroupCenterInRoot(creatorAndCaption,interactionRoot,CGPointMake(rightCenterX,captionCenterY),&PTFYPBaseTransformKey);
+    UIVisualEffectView *glass=PTFYPGlassBackdrop(actions);
+    if (glass && actions.superview) {
+        glass.effect=[UIBlurEffect effectWithStyle:interactionRoot.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark ? UIBlurEffectStyleSystemThinMaterialDark : UIBlurEffectStyleSystemThinMaterialLight];
+        CGRect actionRect=[actions convertRect:actions.bounds toView:actions.superview];
+        glass.frame=CGRectInset(actionRect,-7,-6);
+        [actions.superview insertSubview:glass belowSubview:actions];
+    }
     search.hidden=YES;
     PTHideFYPSubtitleViews(interactionRoot);
     if (interactionRoot.superview) PTHideFYPSubtitleViews(interactionRoot.superview);
