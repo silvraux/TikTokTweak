@@ -3,7 +3,8 @@
 ## Repository layout
 
 - `Tweak.xm` contains the tweak entry point, guarded runtime hooks, and FireTok settings UI.
-- `PTLayoutDiagnostics.h` and `PTLiquidGlassTabBar.h` hold focused diagnostics and tab-bar implementations.
+- `PTLayoutDiagnostics.h`, `PTLiquidGlassTabBar.h`, and `PTCommentWallpaper.h` hold focused diagnostics, tab-bar, and comment-wallpaper implementations.
+- `features/` contains module indexes and feature-specific implementation notes; avoid empty placeholder folders.
 - `tests/` contains fast host-side checks for repository contracts. These checks do not emulate TikTok or replace runtime device testing.
 - `docs/` contains feature reviews, device test checklists, and local diagnostics guidance.
 - `.github/workflows/build.yml` runs the contract checks and builds/packages the tweak with Theos on macOS.

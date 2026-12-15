@@ -28,7 +28,7 @@ class ProjectContracts(unittest.TestCase):
     def test_local_preference_export_omits_media_and_account_data(self):
         source = (ROOT / "Tweak.xm").read_text()
         export = source.split("- (void)exportLocalPreferences {", 1)[1].split("- (void)fypLayoutChanged:", 1)[0]
-        for expected in ("PTFYPLayoutEnabledKey", "PTInboxWallpaperOpacityKey", "PTProfileWallpaperOpacityKey", "PTWelcomeShownKey"):
+        for expected in ("PTFYPLayoutEnabledKey", "PTInboxWallpaperOpacityKey", "PTProfileWallpaperOpacityKey", "PTCommentWallpaperOpacityKey", "PTWelcomeShownKey"):
             self.assertIn(expected, export)
         self.assertNotIn("PTInboxWallpaperFilename", export)
         self.assertNotIn("PTProfileWallpaperFilename", export)
@@ -46,6 +46,26 @@ class ProjectContracts(unittest.TestCase):
         self.assertIn("TikTokTweakFYPActionGlass", glass)
         self.assertIn("glass.userInteractionEnabled=NO", glass)
         self.assertIn("glass.accessibilityElementsHidden=YES", glass)
+
+    def test_comment_wallpaper_is_guarded_local_and_noninteractive(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        module = (ROOT / "PTCommentWallpaper.h").read_text()
+        self.assertIn('#import "PTCommentWallpaper.h"', source)
+        self.assertIn('com.zhiliaoapp.musically', source)
+        self.assertIn('47.6.0', source)
+        self.assertIn('476038', source)
+        self.assertIn("PTCommentWallpaperPath", module)
+        self.assertIn("PTCommentWallpaperEnabled", module)
+        self.assertIn("imageView.userInteractionEnabled=NO", module)
+        self.assertIn("imageView.accessibilityElementsHidden=YES", module)
+        self.assertIn("PTMethodHasSimpleSignature(method,'v')", module)
+        self.assertIn("@\"cell\"", module)
+        self.assertIn("PTCommentWallpaperLastClassCount", module)
+        self.assertIn("section==4 && indexPath.row==0", source)
+        for forbidden in ("NSURLSession", "NSURLConnection", "uploadTask", "TikTok comment text"):
+            self.assertNotIn(forbidden, module)
+        self.assertTrue((ROOT / "docs/COMMENT_WALLPAPER_TESTS.md").is_file())
+        self.assertTrue((ROOT / "features/comment-wallpaper/README.md").is_file())
 
     def test_ci_runs_contract_tests(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text()
