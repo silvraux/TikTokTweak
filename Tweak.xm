@@ -1068,7 +1068,7 @@ static UIColor *PTFireAccentColor(void) {
     NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
     NSDictionary *backup=@{
         @"formatVersion": @1,
-        @"exportedAt": [NSISO8601DateFormatter.new stringFromDate:NSDate.date],
+        @"exportedAt": [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]],
         @"tiktokBuild": @"47.6.0 (476038)",
         @"preferences": @{
             PTFYPLayoutEnabledKey: @(PTFYPLayoutEnabled()),

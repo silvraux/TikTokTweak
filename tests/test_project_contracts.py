@@ -1,6 +1,8 @@
 """Fast repository checks for invariants that should hold before a Theos build."""
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +37,36 @@ class ProjectContracts(unittest.TestCase):
         self.assertNotIn("PTProfileMusicFilename", export)
         self.assertNotIn("username", export.lower())
         self.assertNotIn("password", export.lower())
+
+    def test_export_timestamp_expression_compiles_as_objective_cpp(self):
+        compiler = shutil.which("clang")
+        if not compiler:
+            self.skipTest("clang is required to validate the Objective-C expression")
+
+        source = (ROOT / "Tweak.xm").read_text()
+        match = re.search(r'@"exportedAt":\s*(.*?),\s*$', source, re.MULTILINE)
+        self.assertIsNotNone(match, "exportLocalPreferences must provide an exportedAt expression")
+        translation_unit = """
+@interface NSObject @end
+@interface NSDate : NSObject
++ (instancetype)date;
+@end
+@interface NSISO8601DateFormatter : NSObject
++ (instancetype)new;
+- (id)stringFromDate:(NSDate *)date;
+@end
+void validate_timestamp(void) {
+    id exportedAt = %s;
+}
+""" % match.group(1)
+        result = subprocess.run(
+            [compiler, "-x", "objective-c++", "-fsyntax-only", "-"],
+            input=translation_unit,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_fyp_layout_uses_stable_root_coordinates_and_noninteractive_glass(self):
         source = (ROOT / "Tweak.xm").read_text()
