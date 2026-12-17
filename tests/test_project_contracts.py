@@ -68,6 +68,62 @@ void validate_timestamp(void) {
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_comment_wallpaper_pointer_bridges_compile_as_objective_cpp(self):
+        compiler = shutil.which("clang")
+        if not compiler:
+            self.skipTest("clang is required to validate the Objective-C++ pointer bridges")
+
+        module = (ROOT / "PTCommentWallpaper.h").read_text()
+        original_lookup = re.search(
+            r"static IMP PTCommentWallpaperOriginalForClass\(Class cls\) \{.*?\n\}",
+            module,
+            re.DOTALL,
+        )
+        class_allocation = re.search(
+            r"^\s*Class \*classes=(?:\(Class \*\))?calloc\([^;]+;", module, re.MULTILINE
+        )
+        original_storage = re.search(
+            r"PTCommentWallpaperOriginalIMPs\[NSStringFromClass\(cls\)\]\s*=\s*[^;]+;",
+            module,
+        )
+        self.assertIsNotNone(original_lookup)
+        self.assertIsNotNone(class_allocation)
+        self.assertIsNotNone(original_storage)
+
+        translation_unit = """
+#include <stdlib.h>
+typedef struct objc_class *Class;
+typedef void (*IMP)(void);
+@interface NSObject @end
+@interface NSString : NSObject @end
+@interface NSValue : NSObject
+- (void *)pointerValue;
+- (void)getValue:(void *)buffer size:(unsigned long)size;
++ (instancetype)valueWithPointer:(const void *)pointer;
++ (instancetype)valueWithBytes:(const void *)value objCType:(const char *)type;
+@end
+@interface NSMutableDictionary : NSObject
+- (id)objectForKeyedSubscript:(id)key;
+- (void)setObject:(id)object forKeyedSubscript:(id)key;
+@end
+static NSString *NSStringFromClass(Class cls);
+static NSMutableDictionary *PTCommentWallpaperOriginalIMPs;
+%s
+static void validate_bridges(Class cls, IMP original) {
+    int capacity = 1;
+    %s
+    if (original) %s
+}
+        """ % (original_lookup.group(0), class_allocation.group(0).strip(), original_storage.group(0))
+        result = subprocess.run(
+            [compiler, "-fobjc-runtime=macosx", "-x", "objective-c++", "-fsyntax-only", "-"],
+            input=translation_unit,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_fyp_layout_uses_stable_root_coordinates_and_noninteractive_glass(self):
         source = (ROOT / "Tweak.xm").read_text()
         layout = source.split("static BOOL PTApplyFYPLayoutToInteractionRoot(", 1)[1].split("static void PTApplyFYPLayout(", 1)[0]

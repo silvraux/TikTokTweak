@@ -100,7 +100,10 @@ static void PTApplyCommentWallpaperToHost(UIView *host) {
 }
 
 static IMP PTCommentWallpaperOriginalForClass(Class cls) {
-    return [PTCommentWallpaperOriginalIMPs[NSStringFromClass(cls)] pointerValue];
+    NSValue *value=PTCommentWallpaperOriginalIMPs[NSStringFromClass(cls)];
+    IMP original=NULL;
+    if (value) [value getValue:&original size:sizeof(original)];
+    return original;
 }
 
 static void PTCommentWallpaperLayoutHook(id self, SEL _cmd) {
@@ -116,7 +119,7 @@ static void PTInstallCommentWallpaperHooks(void) {
     int count=objc_getClassList(NULL,0);
     if (count<=0 || (NSUInteger)count==PTCommentWallpaperLastClassCount) return;
     int capacity=count;
-    Class *classes=calloc((size_t)capacity,sizeof(Class));
+    Class *classes=(Class *)calloc((size_t)capacity,sizeof(Class));
     if (!classes) return;
     int discovered=objc_getClassList(classes,capacity);
     if (discovered>capacity) {
@@ -147,7 +150,8 @@ static void PTInstallCommentWallpaperHooks(void) {
         Method method=PTDirectMethod(cls,selector);
         if (!method || !PTMethodHasSimpleSignature(method,'v')) continue;
         IMP original=method_setImplementation(method,(IMP)PTCommentWallpaperLayoutHook);
-        if (original) PTCommentWallpaperOriginalIMPs[NSStringFromClass(cls)]=[NSValue valueWithPointer:original];
+        if (original) PTCommentWallpaperOriginalIMPs[NSStringFromClass(cls)]=
+            [NSValue valueWithBytes:&original objCType:@encode(IMP)];
     }
     free(classes);
 }
