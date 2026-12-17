@@ -18,7 +18,7 @@
 - `Tweak.xm`: prepared-host markers prevent repeated recursive surface work from every layout callback. Newly appearing table/collection cells are prepared once; settings refreshes use weak registries of previously seen target controllers rather than walking active window controller trees. Refreshes invalidate request deduplication so same-path file identity is rechecked, while unchanged thumbnails remain cache hits. Disappearance and app-resign hooks hide the wallpaper, invalidate outstanding work, and restore saved appearance.
 - `Tweak.xm`: `PTProfileWallpaperHostView` remains the controller root for full-area wallpaper, while the FireTok circle and Profile header layout use a separate `PTProfileHeaderHostView` preserving TikTok's `headerTopContainerView` selector and `TTKProfileHeaderTopContainerView` fallback.
 - `Makefile`: added the ImageIO framework.
-- `tests/test_project_contracts.py`: nine wallpaper contracts cover full controller-root bounds, ImageIO/cache use, repeated-scan avoidance, stale-result rejection, invalid-file fallback, lifecycle restoration, native interaction/accessibility behavior, documentation status, and the two review regressions.
+- `tests/test_project_contracts.py`: ten wallpaper contracts cover full controller-root bounds, ImageIO/cache use, repeated-scan avoidance, stale-result rejection, invalid-file fallback, lifecycle restoration, native interaction/accessibility behavior, documentation status, the two review regressions, and ARC compilation of the controller registry helper.
 - `README.md`: updated feature behavior and separated source/build checks from device validation.
 
 ## Important limitation
@@ -27,12 +27,12 @@ The wallpaper host choice is now the screen controller's own root view by user a
 
 ## Verification record
 
-- **RED:** the two reviewer-driven regression tests failed before their fixes: Profile header consumers had no dedicated host, and wallpaper refresh did not invalidate same-path request deduplication.
-- **GREEN:** both focused regression tests pass after their fixes.
-- **Host suite:** `python3 -m unittest discover -s tests -v` — 33 tests passed.
+- **RED:** the two reviewer-driven regression tests failed before their fixes: Profile header consumers had no dedicated host, and wallpaper refresh did not invalidate same-path request deduplication. The first pushed revision also exposed an ARC compile error in `PTRegisterWallpaperController`; the new compile-focused test reproduced the same diagnostic before the explicit-branch fix.
+- **GREEN:** all three focused regressions pass after their fixes.
+- **Host suite:** `python3 -m unittest discover -s tests -v` — 34 tests passed.
 - **Whitespace:** `git diff --check` — passed.
 - **Local Theos build:** unavailable in this sandbox (`THEOS` is unset and no Theos installation was detected); no local package build is claimed.
-- **GitHub Actions:** to be checked against the exact pushed commit.
+- **GitHub Actions:** run `49960529770` for commit `dce4bafade1a24364daebba7708effa36afe601d` passed contract tests and Theos setup but failed compiling at `Tweak.xm:701` on the unqualified pointer-to-pointer ARC ownership. The explicit-branch fix is ready for a follow-up push; its CI result is pending.
 - **Device runtime:** unverified. Still required on TikTok `com.zhiliaoapp.musically` 47.6.0 build `476038`: full visible coverage and safe-area/tab-bar behavior, aspect-fill after rotation, interaction and cell reuse, first display and replacement/removal, tab switching, app foreground/background, opacity, and native-surface restoration. Compare controlled before/after frame-hitch and main-thread evidence before claiming the glitch is fixed at runtime.
 
 ## Files and extension points

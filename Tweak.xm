@@ -698,9 +698,13 @@ static void PTRequestWallpaperImage(UIViewController *controller, UIView *host, 
 }
 static void PTRegisterWallpaperController(UIViewController *controller, BOOL profile) {
     if (!controller || !NSThread.isMainThread) return;
-    NSHashTable<UIViewController *> **registry=profile ? &PTProfileWallpaperControllers : &PTInboxWallpaperControllers;
-    if (!*registry) *registry=[NSHashTable weakObjectsHashTable];
-    [*registry addObject:controller];
+    if (profile) {
+        if (!PTProfileWallpaperControllers) PTProfileWallpaperControllers=[NSHashTable weakObjectsHashTable];
+        [PTProfileWallpaperControllers addObject:controller];
+    } else {
+        if (!PTInboxWallpaperControllers) PTInboxWallpaperControllers=[NSHashTable weakObjectsHashTable];
+        [PTInboxWallpaperControllers addObject:controller];
+    }
 }
 static CGSize PTWallpaperPixelSizeForHost(UIView *host) {
     CGFloat scale=host.window.screen.scale ?: UIScreen.mainScreen.scale ?: 1;

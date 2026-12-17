@@ -476,6 +476,42 @@ static void validate_bridges(Class cls, IMP original) {
         self.assertLess(refresh.index("PTInvalidateWallpaperRequests(NO)"), refresh.index("PTInboxWallpaperControllers.allObjects"))
         self.assertLess(refresh.index("PTInvalidateWallpaperRequests(YES)"), refresh.index("PTProfileWallpaperControllers.allObjects"))
 
+    def test_wallpaper_controller_registry_helper_compiles_with_arc(self):
+        compiler = shutil.which("clang")
+        if not compiler:
+            self.skipTest("clang is required to validate ARC ownership in the controller registry")
+
+        source = (ROOT / "Tweak.xm").read_text()
+        registration = re.search(
+            r"static void PTRegisterWallpaperController\(UIViewController \*controller, BOOL profile\) \{.*?\n\}",
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(registration, "Expected the wallpaper controller registration helper")
+        translation_unit = """
+typedef signed char BOOL;
+@interface NSObject @end
+@interface UIViewController : NSObject @end
+@interface NSThread : NSObject
++ (BOOL)isMainThread;
+@end
+@interface NSHashTable<__covariant ObjectType> : NSObject
++ (instancetype)weakObjectsHashTable;
+- (void)addObject:(ObjectType)object;
+@end
+static NSHashTable<UIViewController *> *PTInboxWallpaperControllers;
+static NSHashTable<UIViewController *> *PTProfileWallpaperControllers;
+%s
+""" % registration.group(0)
+        result = subprocess.run(
+            [compiler, "-fobjc-runtime=macosx", "-fobjc-arc", "-x", "objective-c++", "-fsyntax-only", "-"],
+            input=translation_unit,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_documentation_describes_only_profile_circle_access_and_white_edge(self):
         readme = (ROOT / "README.md").read_text().lower()
         diagnostics = (ROOT / "docs/LOCAL_LAYOUT_DIAGNOSTICS.md").read_text().lower()
