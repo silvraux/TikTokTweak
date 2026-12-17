@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <PhotosUI/PhotosUI.h>
+#import <ImageIO/ImageIO.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
@@ -111,8 +112,12 @@ static void PTPresentDiagnosticsResult(BOOL saved, NSError *error);
 static void PTSetCaptureOverlayVisible(BOOL visible);
 static NSUInteger PTApplyFYPLayoutToVisibleRoots(void);
 static void PTRefreshInboxWallpaperViews(void);
+static void PTDeactivateWallpaperControllers(void);
+static void PTInvalidateWallpaperRequests(BOOL profile);
 static UIView *PTInboxWallpaperHostView(UIViewController *controller);
 static UIView *PTProfileWallpaperHostView(UIViewController *controller);
+static UIView *PTProfileHeaderHostView(UIViewController *controller);
+static void PTApplyInboxWallpaper(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTApplyProfileHeaderLayout(UIViewController *controller);
 static void PTApplyProfileMusicToHeader(UIViewController *controller);
@@ -274,15 +279,20 @@ static void PTInstallProfileBackgroundGateHooks(void) {
 }
 
 static char PTInboxWallpaperViewKey;
-static char PTInboxWallpaperPathKey;
 static char PTInboxWallpaperHostKey;
 static char PTInboxWallpaperActiveHostKey;
 static char PTInboxOriginalSurfaceColorKey;
 static char PTInboxOriginalBackgroundConfigurationKey;
 static char PTInboxOriginalEffectKey;
 static char PTProfileWallpaperViewKey;
-static char PTProfileWallpaperPathKey;
 static char PTProfileWallpaperHostKey;
+static char PTProfileWallpaperPreparedKey;
+static char PTProfileWallpaperActiveHostKey;
+static char PTWallpaperCellPreparedKey;
+static char PTWallpaperLayoutKeyKey;
+static char PTWallpaperRequestKeyKey;
+static char PTWallpaperLoadedCacheKey;
+static char PTWallpaperGenerationKey;
 static char PTWallpaperPickerProfileKey;
 static char PTProfileQuickControlsKey;
 static char PTProfileHeaderAvatarBaseKey;
@@ -291,6 +301,8 @@ static char PTProfileHeaderAvatarTransformKey;
 static char PTProfileHeaderIdentityTransformKey;
 static char PTProfileMusicButtonKey;
 static char PTInboxHostPreparedKey;
+static NSHashTable<UIViewController *> *PTInboxWallpaperControllers;
+static NSHashTable<UIViewController *> *PTProfileWallpaperControllers;
 static BOOL PTLayoutCapturePending=NO;
 static UIWindow *PTCaptureOverlayWindow=nil;
 static id PTCaptureOverlayTarget=nil;
@@ -501,9 +513,10 @@ static void PTInstallLikeAnimationHook(void) {
         }
     }
 }
-static BOOL PTViewIsInsideActiveInboxHost(UIView *view) {
+static BOOL PTViewIsInsideActiveWallpaperHost(UIView *view) {
     for (UIView *candidate=view; candidate; candidate=candidate.superview) {
-        if ([objc_getAssociatedObject(candidate,&PTInboxWallpaperActiveHostKey) boolValue]) return YES;
+        if ([objc_getAssociatedObject(candidate,&PTInboxWallpaperActiveHostKey) boolValue] ||
+            [objc_getAssociatedObject(candidate,&PTProfileWallpaperActiveHostKey) boolValue]) return YES;
     }
     return NO;
 }
@@ -548,6 +561,10 @@ static void PTSetScrollSurfaces(UIView *view, BOOL clear) {
             objc_setAssociatedObject(effectView,&PTInboxOriginalEffectKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
+    if (clear && ([view isKindOfClass:UITableViewCell.class] || [view isKindOfClass:UICollectionViewCell.class]))
+        objc_setAssociatedObject(view,&PTWallpaperCellPreparedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    else if (!clear)
+        objc_setAssociatedObject(view,&PTWallpaperCellPreparedKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     for (UIView *subview in view.subviews) PTSetScrollSurfaces(subview,clear);
 }
 static void PTPrepareInboxHost(UIView *host) {
@@ -562,116 +579,264 @@ static void PTResetInboxHost(UIView *host) {
     // refresh would restore the whole Inbox hierarchy for no reason.
     if ([objc_getAssociatedObject(host,&PTInboxHostPreparedKey) boolValue]) PTSetScrollSurfaces(host,NO);
     objc_setAssociatedObject(host,&PTInboxHostPreparedKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static void PTPrepareProfileWallpaperHost(UIView *host) {
+    if (!host || [objc_getAssociatedObject(host,&PTProfileWallpaperPreparedKey) boolValue]) return;
+    PTSetScrollSurfaces(host,YES);
+    objc_setAssociatedObject(host,&PTProfileWallpaperPreparedKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static void PTResetProfileWallpaperHost(UIView *host) {
+    if (!host) return;
+    if ([objc_getAssociatedObject(host,&PTProfileWallpaperPreparedKey) boolValue]) PTSetScrollSurfaces(host,NO);
+    objc_setAssociatedObject(host,&PTProfileWallpaperPreparedKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(host,&PTProfileWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static NSCache<NSString *,UIImage *> *PTWallpaperImageCache(void) {
+    static NSCache<NSString *,UIImage *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ cache=[NSCache new]; cache.countLimit=8; cache.totalCostLimit=32*1024*1024; });
+    return cache;
+}
+static dispatch_queue_t PTWallpaperDecodeQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ queue=dispatch_queue_create("com.tiktoktweak.wallpaper.decode",DISPATCH_QUEUE_SERIAL); });
+    return queue;
+}
+static NSString *PTWallpaperCacheKeyForPath(NSString *path, CGSize pixelSize) {
+    if (!path.length || !isfinite(pixelSize.width) || !isfinite(pixelSize.height) || pixelSize.width<1 || pixelSize.height<1) return nil;
+    NSDictionary *attributes=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (!attributes) return nil;
+    NSNumber *fileSize=attributes[NSFileSize] ?: @0;
+    NSNumber *fileNumber=attributes[NSFileSystemFileNumber] ?: @0;
+    NSNumber *fileSystem=attributes[NSFileSystemNumber] ?: @0;
+    NSDate *modified=attributes[NSFileModificationDate] ?: NSDate.distantPast;
+    return [NSString stringWithFormat:@"%@|%@|%@|%@|%.6f|%lux%lu",path,fileSystem,fileNumber,fileSize,modified.timeIntervalSince1970,(unsigned long)ceil(pixelSize.width),(unsigned long)ceil(pixelSize.height)];
+}
+static UIImage *PTCreateWallpaperThumbnail(NSString *path, CGSize pixelSize) {
+    NSString *cacheKey=PTWallpaperCacheKeyForPath(path,pixelSize);
+    if (!cacheKey) return nil;
+    UIImage *cached=[PTWallpaperImageCache() objectForKey:cacheKey];
+    if (cached) return cached;
+    NSURL *url=[NSURL fileURLWithPath:path isDirectory:NO];
+    CGImageSourceRef imageSource=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+    if (!imageSource) return nil;
+    CGFloat maxPixel=MAX(pixelSize.width,pixelSize.height);
+    NSDictionary *options=@{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                            (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+                            (__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES,
+                            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@((NSUInteger)ceil(maxPixel))};
+    CGImageRef thumbnail=CGImageSourceCreateThumbnailAtIndex(imageSource,0,(__bridge CFDictionaryRef)options);
+    CFRelease(imageSource);
+    if (!thumbnail) return nil;
+    UIImage *image=[UIImage imageWithCGImage:thumbnail scale:1 orientation:UIImageOrientationUp];
+    NSUInteger cost=CGImageGetBytesPerRow(thumbnail)*CGImageGetHeight(thumbnail);
+    CGImageRelease(thumbnail);
+    if (image) [PTWallpaperImageCache() setObject:image forKey:cacheKey cost:cost];
+    return image;
+}
+static void PTInvalidateWallpaperImageRequest(UIImageView *wallpaper) {
+    if (!wallpaper) return;
+    NSString *layoutKey=objc_getAssociatedObject(wallpaper,&PTWallpaperLayoutKeyKey);
+    NSString *requestKey=objc_getAssociatedObject(wallpaper,&PTWallpaperRequestKeyKey);
+    if (!layoutKey && !requestKey) return;
+    NSUInteger requestGeneration=[objc_getAssociatedObject(wallpaper,&PTWallpaperGenerationKey) unsignedIntegerValue]+1;
+    objc_setAssociatedObject(wallpaper,&PTWallpaperGenerationKey,@(requestGeneration),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(wallpaper,&PTWallpaperLayoutKeyKey,nil,OBJC_ASSOCIATION_COPY_NONATOMIC);
+    objc_setAssociatedObject(wallpaper,&PTWallpaperRequestKeyKey,nil,OBJC_ASSOCIATION_COPY_NONATOMIC);
+    objc_setAssociatedObject(wallpaper,&PTWallpaperLoadedCacheKey,nil,OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+static void PTRequestWallpaperImage(UIViewController *controller, UIView *host, UIImageView *wallpaper, NSString *path, CGSize pixelSize, BOOL profile) {
+    if (!NSThread.isMainThread || !controller || !host || !wallpaper || !path.length) return;
+    NSString *layoutKey=[NSString stringWithFormat:@"%@|%.0fx%.0f",path,(double)ceil(pixelSize.width),(double)ceil(pixelSize.height)];
+    NSString *previousLayoutKey=objc_getAssociatedObject(wallpaper,&PTWallpaperLayoutKeyKey);
+    if ([previousLayoutKey isEqualToString:layoutKey]) return;
+    NSUInteger requestGeneration=[objc_getAssociatedObject(wallpaper,&PTWallpaperGenerationKey) unsignedIntegerValue]+1;
+    objc_setAssociatedObject(wallpaper,&PTWallpaperGenerationKey,@(requestGeneration),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(wallpaper,&PTWallpaperLayoutKeyKey,layoutKey,OBJC_ASSOCIATION_COPY_NONATOMIC);
+    NSString *cacheKey=PTWallpaperCacheKeyForPath(path,pixelSize);
+    if (!cacheKey) {
+        wallpaper.image=nil;
+        objc_setAssociatedObject(wallpaper,&PTWallpaperRequestKeyKey,nil,OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(wallpaper,&PTWallpaperLoadedCacheKey,nil,OBJC_ASSOCIATION_COPY_NONATOMIC);
+        return;
+    }
+    objc_setAssociatedObject(wallpaper,&PTWallpaperRequestKeyKey,cacheKey,OBJC_ASSOCIATION_COPY_NONATOMIC);
+    UIImage *cached=[PTWallpaperImageCache() objectForKey:cacheKey];
+    if (cached) {
+        wallpaper.image=cached;
+        objc_setAssociatedObject(wallpaper,&PTWallpaperLoadedCacheKey,cacheKey,OBJC_ASSOCIATION_COPY_NONATOMIC);
+        return;
+    }
+    __weak UIViewController *weakController=controller;
+    __weak UIView *weakHost=host;
+    __weak UIImageView *weakWallpaper=wallpaper;
+    dispatch_async(PTWallpaperDecodeQueue(),^{
+        UIImage *image=PTCreateWallpaperThumbnail(path,pixelSize);
+        dispatch_async(dispatch_get_main_queue(),^{
+            UIViewController *strongController=weakController;
+            UIView *strongHost=weakHost;
+            UIImageView *strongWallpaper=weakWallpaper;
+            if (!strongController || !strongHost || !strongWallpaper) return;
+            NSUInteger currentGeneration=[objc_getAssociatedObject(strongWallpaper,&PTWallpaperGenerationKey) unsignedIntegerValue];
+            NSString *currentRequest=objc_getAssociatedObject(strongWallpaper,&PTWallpaperRequestKeyKey);
+            const void *hostKey=profile ? &PTProfileWallpaperHostKey : &PTInboxWallpaperHostKey;
+            NSString *currentPath=profile ? PTProfileWallpaperPath() : PTInboxWallpaperPath();
+            BOOL enabled=profile ? PTProfileWallpaperEnabled() : PTInboxWallpaperEnabled();
+            NSString *currentCacheKey=PTWallpaperCacheKeyForPath(currentPath,pixelSize);
+            if (currentGeneration!=requestGeneration || ![currentRequest isEqualToString:cacheKey] ||
+                objc_getAssociatedObject(strongController,hostKey)!=strongHost || !strongController.view.window ||
+                !enabled || ![currentPath isEqualToString:path] || ![currentCacheKey isEqualToString:cacheKey]) return;
+            strongWallpaper.image=image;
+            if (image) objc_setAssociatedObject(strongWallpaper,&PTWallpaperLoadedCacheKey,cacheKey,OBJC_ASSOCIATION_COPY_NONATOMIC);
+            else objc_setAssociatedObject(strongWallpaper,&PTWallpaperLoadedCacheKey,nil,OBJC_ASSOCIATION_COPY_NONATOMIC);
+            if (profile) PTApplyProfileWallpaper(strongController);
+            else PTApplyInboxWallpaper(strongController);
+        });
+    });
+}
+static void PTRegisterWallpaperController(UIViewController *controller, BOOL profile) {
+    if (!controller || !NSThread.isMainThread) return;
+    NSHashTable<UIViewController *> **registry=profile ? &PTProfileWallpaperControllers : &PTInboxWallpaperControllers;
+    if (!*registry) *registry=[NSHashTable weakObjectsHashTable];
+    [*registry addObject:controller];
+}
+static CGSize PTWallpaperPixelSizeForHost(UIView *host) {
+    CGFloat scale=host.window.screen.scale ?: UIScreen.mainScreen.scale ?: 1;
+    return CGSizeMake(MAX(1,ceil(CGRectGetWidth(host.bounds)*scale)),MAX(1,ceil(CGRectGetHeight(host.bounds)*scale)));
+}
+static void PTInvalidateWallpaperRequests(BOOL profile) {
+    NSHashTable<UIViewController *> *registry=profile ? PTProfileWallpaperControllers : PTInboxWallpaperControllers;
+    const void *viewKey=profile ? &PTProfileWallpaperViewKey : &PTInboxWallpaperViewKey;
+    for (UIViewController *controller in registry.allObjects)
+        PTInvalidateWallpaperImageRequest(objc_getAssociatedObject(controller,viewKey));
 }
 static void PTApplyInboxWallpaper(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKInboxWidgetViewController"] || !controller.isViewLoaded) return;
-    if (!controller.view.window) {
-        UIImageView *inactiveWallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
-        inactiveWallpaper.hidden=YES;
-        UIView *inactiveHost=objc_getAssociatedObject(controller,&PTInboxWallpaperHostKey);
-        if (inactiveHost) PTResetInboxHost(inactiveHost);
-        return;
-    }
+    PTRegisterWallpaperController(controller,NO);
     UIView *host=PTInboxWallpaperHostView(controller);
     if (!host) return;
+    UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
+    if (!wallpaper) {
+        wallpaper=[[UIImageView alloc] initWithFrame:host.bounds];
+        wallpaper.accessibilityIdentifier=@"TikTokTweakInboxWallpaper";
+        wallpaper.accessibilityElementsHidden=YES;
+        wallpaper.isAccessibilityElement=NO;
+        wallpaper.contentMode=UIViewContentModeScaleAspectFill;
+        wallpaper.clipsToBounds=YES;
+        wallpaper.userInteractionEnabled=NO;
+        wallpaper.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        objc_setAssociatedObject(controller,&PTInboxWallpaperViewKey,wallpaper,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     UIView *oldHost=objc_getAssociatedObject(controller,&PTInboxWallpaperHostKey);
     if (oldHost && oldHost!=host) {
-        objc_setAssociatedObject(oldHost,&PTInboxWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         PTResetInboxHost(oldHost);
-        UIImageView *oldWallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
-        [oldWallpaper removeFromSuperview];
+        [wallpaper removeFromSuperview];
+        PTInvalidateWallpaperImageRequest(wallpaper);
     }
     objc_setAssociatedObject(controller,&PTInboxWallpaperHostKey,host,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@(PTInboxWallpaperEnabled()),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTInboxWallpaperViewKey);
+    if (!controller.view.window) {
+        wallpaper.hidden=YES;
+        PTInvalidateWallpaperImageRequest(wallpaper);
+        PTResetInboxHost(host);
+        return;
+    }
     if (!PTInboxWallpaperEnabled()) {
         wallpaper.hidden=YES;
-        objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        PTInvalidateWallpaperImageRequest(wallpaper);
         PTResetInboxHost(host);
         return;
     }
     NSString *path=PTInboxWallpaperPath();
-    NSString *loadedPath=objc_getAssociatedObject(wallpaper,&PTInboxWallpaperPathKey);
-    if (!wallpaper || !wallpaper.image || ![loadedPath isEqualToString:path]) {
-        UIImage *image=path.length ? [UIImage imageWithContentsOfFile:path] : nil;
-        if (!image) {
-            // Keep the native Inbox opaque instead of leaving a transparent, empty background.
-            wallpaper.hidden=YES;
-            objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            PTResetInboxHost(host);
-            return;
-        }
-        if (!wallpaper) {
-            wallpaper=[[UIImageView alloc] initWithFrame:host.bounds];
-            wallpaper.accessibilityIdentifier=@"TikTokTweakInboxWallpaper";
-            wallpaper.isAccessibilityElement=NO;
-            wallpaper.contentMode=UIViewContentModeScaleAspectFill;
-            wallpaper.clipsToBounds=YES;
-            wallpaper.userInteractionEnabled=NO;
-            wallpaper.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-            objc_setAssociatedObject(controller,&PTInboxWallpaperViewKey,wallpaper,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        wallpaper.image=image;
-        objc_setAssociatedObject(wallpaper,&PTInboxWallpaperPathKey,path,OBJC_ASSOCIATION_COPY_NONATOMIC);
+    if (!CGRectEqualToRect(wallpaper.frame,host.bounds)) wallpaper.frame=host.bounds;
+    PTRequestWallpaperImage(controller,host,wallpaper,path,PTWallpaperPixelSizeForHost(host),NO);
+    if (!wallpaper.image) {
+        wallpaper.hidden=YES;
+        PTResetInboxHost(host);
+        return;
     }
-    objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (wallpaper.superview!=host) [host insertSubview:wallpaper atIndex:0];
     else if (host.subviews.firstObject!=wallpaper) [host sendSubviewToBack:wallpaper];
-    if (!CGRectEqualToRect(wallpaper.frame,host.bounds)) wallpaper.frame=host.bounds;
-    wallpaper.alpha=PTInboxWallpaperOpacity();
+    if (fabs(wallpaper.alpha-PTInboxWallpaperOpacity())>.001) wallpaper.alpha=PTInboxWallpaperOpacity();
     wallpaper.hidden=NO;
+    objc_setAssociatedObject(host,&PTInboxWallpaperActiveHostKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     PTPrepareInboxHost(host);
 }
 
 static void PTApplyProfileWallpaper(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || ![NSStringFromClass(controller.class) isEqualToString:@"TTKProfileHomeViewController"] || !controller.isViewLoaded) return;
+    PTRegisterWallpaperController(controller,YES);
     UIView *host=PTProfileWallpaperHostView(controller);
     if (!host) return;
-    if (!controller.view.window) {
-        UIImageView *inactiveWallpaper=objc_getAssociatedObject(controller,&PTProfileWallpaperViewKey);
-        inactiveWallpaper.hidden=YES;
-        UIView *inactiveHost=objc_getAssociatedObject(controller,&PTProfileWallpaperHostKey);
-        if (inactiveHost) PTSetScrollSurfaces(inactiveHost,NO);
-        return;
-    }
-    UIView *oldHost=objc_getAssociatedObject(controller,&PTProfileWallpaperHostKey);
-    if (oldHost && oldHost!=host) PTSetScrollSurfaces(oldHost,NO);
-    objc_setAssociatedObject(controller,&PTProfileWallpaperHostKey,host,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIImageView *wallpaper=objc_getAssociatedObject(controller,&PTProfileWallpaperViewKey);
-    if (!PTProfileWallpaperEnabled()) {
-        wallpaper.hidden=YES;
-        PTSetScrollSurfaces(host,NO);
-        return;
-    }
-    NSString *path=PTProfileWallpaperPath();
     if (!wallpaper) {
         wallpaper=[[UIImageView alloc] initWithFrame:host.bounds];
         wallpaper.accessibilityIdentifier=@"TikTokTweakProfileWallpaper";
+        wallpaper.accessibilityElementsHidden=YES;
+        wallpaper.isAccessibilityElement=NO;
         wallpaper.contentMode=UIViewContentModeScaleAspectFill;
         wallpaper.clipsToBounds=YES;
         wallpaper.userInteractionEnabled=NO;
         wallpaper.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         objc_setAssociatedObject(controller,&PTProfileWallpaperViewKey,wallpaper,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    NSString *loadedPath=objc_getAssociatedObject(wallpaper,&PTProfileWallpaperPathKey);
-    if (!wallpaper.image || ![loadedPath isEqualToString:path]) {
-        wallpaper.image=[UIImage imageWithContentsOfFile:path];
-        objc_setAssociatedObject(wallpaper,&PTProfileWallpaperPathKey,path,OBJC_ASSOCIATION_COPY_NONATOMIC);
+    UIView *oldHost=objc_getAssociatedObject(controller,&PTProfileWallpaperHostKey);
+    if (oldHost && oldHost!=host) {
+        PTResetProfileWallpaperHost(oldHost);
+        [wallpaper removeFromSuperview];
+        PTInvalidateWallpaperImageRequest(wallpaper);
     }
-    CGRect frame=host.bounds;
-    if (host==controller.view) frame.size.height=MIN(CGRectGetHeight(frame),MAX(180,host.safeAreaInsets.top+145));
-    wallpaper.frame=frame;
-    wallpaper.alpha=PTProfileWallpaperOpacity();
-    wallpaper.hidden=(wallpaper.image==nil);
+    objc_setAssociatedObject(controller,&PTProfileWallpaperHostKey,host,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!controller.view.window) {
+        wallpaper.hidden=YES;
+        PTInvalidateWallpaperImageRequest(wallpaper);
+        PTResetProfileWallpaperHost(host);
+        return;
+    }
+    if (!PTProfileWallpaperEnabled()) {
+        wallpaper.hidden=YES;
+        PTInvalidateWallpaperImageRequest(wallpaper);
+        PTResetProfileWallpaperHost(host);
+        return;
+    }
+    NSString *path=PTProfileWallpaperPath();
+    if (!CGRectEqualToRect(wallpaper.frame,host.bounds)) wallpaper.frame=host.bounds;
+    PTRequestWallpaperImage(controller,host,wallpaper,path,PTWallpaperPixelSizeForHost(host),YES);
+    if (!wallpaper.image) {
+        wallpaper.hidden=YES;
+        PTResetProfileWallpaperHost(host);
+        return;
+    }
     if (wallpaper.superview!=host) [host insertSubview:wallpaper atIndex:0];
     else if (host.subviews.firstObject!=wallpaper) [host sendSubviewToBack:wallpaper];
-    PTSetScrollSurfaces(host,YES);
+    if (fabs(wallpaper.alpha-PTProfileWallpaperOpacity())>.001) wallpaper.alpha=PTProfileWallpaperOpacity();
+    wallpaper.hidden=NO;
+    objc_setAssociatedObject(host,&PTProfileWallpaperActiveHostKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    PTPrepareProfileWallpaperHost(host);
+}
+
+static void PTDeactivateWallpaperForController(UIViewController *controller, BOOL profile) {
+    const void *viewKey=profile ? &PTProfileWallpaperViewKey : &PTInboxWallpaperViewKey;
+    const void *hostKey=profile ? &PTProfileWallpaperHostKey : &PTInboxWallpaperHostKey;
+    UIImageView *wallpaper=objc_getAssociatedObject(controller,viewKey);
+    wallpaper.hidden=YES;
+    PTInvalidateWallpaperImageRequest(wallpaper);
+    UIView *host=objc_getAssociatedObject(controller,hostKey);
+    if (profile) PTResetProfileWallpaperHost(host);
+    else PTResetInboxHost(host);
+}
+static void PTDeactivateWallpaperControllers(void) {
+    for (UIViewController *controller in PTInboxWallpaperControllers.allObjects) PTDeactivateWallpaperForController(controller,NO);
+    for (UIViewController *controller in PTProfileWallpaperControllers.allObjects) PTDeactivateWallpaperForController(controller,YES);
 }
 
 static IMP PTOriginalInboxViewDidLoad=NULL;
 static IMP PTOriginalInboxViewDidAppear=NULL;
+static IMP PTOriginalInboxViewDidDisappear=NULL;
 static IMP PTOriginalInboxViewDidLayoutSubviews=NULL;
 static IMP PTOriginalProfileWallpaperViewDidAppear=NULL;
+static IMP PTOriginalProfileWallpaperViewDidDisappear=NULL;
 static IMP PTOriginalProfileWallpaperViewDidLayoutSubviews=NULL;
 static IMP PTOriginalProfileHeaderOwnerViewDidLayoutSubviews=NULL;
 static void PTInboxViewDidLoadHook(id self, SEL _cmd) {
@@ -682,18 +847,22 @@ static void PTInboxViewDidAppearHook(id self, SEL _cmd, BOOL animated) {
     if (PTOriginalInboxViewDidAppear) ((void(*)(id,SEL,BOOL))PTOriginalInboxViewDidAppear)(self,_cmd,animated);
     PTApplyInboxWallpaper((UIViewController *)self);
 }
+static void PTInboxViewDidDisappearHook(id self, SEL _cmd, BOOL animated) {
+    if (PTOriginalInboxViewDidDisappear) ((void(*)(id,SEL,BOOL))PTOriginalInboxViewDidDisappear)(self,_cmd,animated);
+    PTDeactivateWallpaperForController((UIViewController *)self,NO);
+}
 static void PTInboxViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalInboxViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalInboxViewDidLayoutSubviews)(self,_cmd);
     PTApplyInboxWallpaper((UIViewController *)self);
 }
 static void PTTableCellLayoutHook(id self, SEL _cmd) {
     if (PTOriginalTableCellLayout) ((void(*)(id,SEL))PTOriginalTableCellLayout)(self,_cmd);
-    if (!PTInboxWallpaperEnabled() || !PTViewIsInsideActiveInboxHost((UIView *)self)) return;
+    if (!PTViewIsInsideActiveWallpaperHost((UIView *)self) || [objc_getAssociatedObject((UIView *)self,&PTWallpaperCellPreparedKey) boolValue]) return;
     PTSetScrollSurfaces((UIView *)self,YES);
 }
 static void PTCollectionCellLayoutHook(id self, SEL _cmd) {
     if (PTOriginalCollectionCellLayout) ((void(*)(id,SEL))PTOriginalCollectionCellLayout)(self,_cmd);
-    if (!PTInboxWallpaperEnabled() || !PTViewIsInsideActiveInboxHost((UIView *)self)) return;
+    if (!PTViewIsInsideActiveWallpaperHost((UIView *)self) || [objc_getAssociatedObject((UIView *)self,&PTWallpaperCellPreparedKey) boolValue]) return;
     PTSetScrollSurfaces((UIView *)self,YES);
 }
 static void PTInstallInboxWallpaperHooks(void) {
@@ -708,14 +877,24 @@ static void PTInstallInboxWallpaperHooks(void) {
         PTOriginalCollectionCellLayout=method_setImplementation(collectionCellLayout,(IMP)PTCollectionCellLayoutHook);
     SEL loadSelector=@selector(viewDidLoad);
     SEL appearSelector=@selector(viewDidAppear:);
+    SEL disappearSelector=@selector(viewDidDisappear:);
     SEL layoutSelector=@selector(viewDidLayoutSubviews);
     Method loadMethod=PTDirectMethod(cls,loadSelector);
     Method appearMethod=PTDirectMethod(cls,appearSelector);
+    Method disappearMethod=PTDirectMethod(cls,disappearSelector);
     if (loadMethod && PTMethodHasSimpleSignature(loadMethod,'v') && !PTOriginalInboxViewDidLoad) {
         PTOriginalInboxViewDidLoad=method_setImplementation(loadMethod,(IMP)PTInboxViewDidLoadHook);
     }
     if (appearMethod && PTMethodHasVoidBoolArgumentSignature(appearMethod) && !PTOriginalInboxViewDidAppear) {
         PTOriginalInboxViewDidAppear=method_setImplementation(appearMethod,(IMP)PTInboxViewDidAppearHook);
+    }
+    if (disappearMethod && PTMethodHasVoidBoolArgumentSignature(disappearMethod) && !PTOriginalInboxViewDidDisappear)
+        PTOriginalInboxViewDidDisappear=method_setImplementation(disappearMethod,(IMP)PTInboxViewDidDisappearHook);
+    else if (!disappearMethod && !PTOriginalInboxViewDidDisappear) {
+        Method inheritedDisappearMethod=class_getInstanceMethod(cls,disappearSelector);
+        if (inheritedDisappearMethod && PTMethodHasVoidBoolArgumentSignature(inheritedDisappearMethod) &&
+            class_addMethod(cls,disappearSelector,(IMP)PTInboxViewDidDisappearHook,method_getTypeEncoding(inheritedDisappearMethod)))
+            PTOriginalInboxViewDidDisappear=method_getImplementation(inheritedDisappearMethod);
     }
     Method layoutMethod=PTDirectMethod(cls,layoutSelector);
     if (layoutMethod && PTMethodHasSimpleSignature(layoutMethod,'v') && !PTOriginalInboxViewDidLayoutSubviews) {
@@ -733,6 +912,10 @@ static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated
     PTApplyProfileHeaderLayout((UIViewController *)self);
     PTApplyProfileMusicToHeader((UIViewController *)self);
     PTApplyFYPLayout((UIViewController *)self);
+}
+static void PTProfileWallpaperViewDidDisappearHook(id self, SEL _cmd, BOOL animated) {
+    if (PTOriginalProfileWallpaperViewDidDisappear) ((void(*)(id,SEL,BOOL))PTOriginalProfileWallpaperViewDidDisappear)(self,_cmd,animated);
+    PTDeactivateWallpaperForController((UIViewController *)self,YES);
 }
 static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileWallpaperViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileWallpaperViewDidLayoutSubviews)(self,_cmd);
@@ -808,8 +991,10 @@ static void PTInstallProfileWallpaperHooks(void) {
     if (!cls) cls=objc_getClass("TTKProfileHomeViewController_hmd_subfix_");
     if (!cls) return;
     SEL appearSelector=@selector(viewDidAppear:);
+    SEL disappearSelector=@selector(viewDidDisappear:);
     SEL layoutSelector=@selector(viewDidLayoutSubviews);
     Method appearMethod=PTDirectMethod(cls,appearSelector);
+    Method disappearMethod=PTDirectMethod(cls,disappearSelector);
     if (appearMethod && PTMethodHasVoidBoolArgumentSignature(appearMethod) && !PTOriginalProfileWallpaperViewDidAppear)
         PTOriginalProfileWallpaperViewDidAppear=method_setImplementation(appearMethod,(IMP)PTProfileWallpaperViewDidAppearHook);
     else if (!appearMethod && !PTOriginalProfileWallpaperViewDidAppear) {
@@ -817,6 +1002,14 @@ static void PTInstallProfileWallpaperHooks(void) {
         if (inheritedAppearMethod && PTMethodHasVoidBoolArgumentSignature(inheritedAppearMethod) &&
             class_addMethod(cls,appearSelector,(IMP)PTProfileWallpaperViewDidAppearHook,method_getTypeEncoding(inheritedAppearMethod)))
             PTOriginalProfileWallpaperViewDidAppear=method_getImplementation(inheritedAppearMethod);
+    }
+    if (disappearMethod && PTMethodHasVoidBoolArgumentSignature(disappearMethod) && !PTOriginalProfileWallpaperViewDidDisappear)
+        PTOriginalProfileWallpaperViewDidDisappear=method_setImplementation(disappearMethod,(IMP)PTProfileWallpaperViewDidDisappearHook);
+    else if (!disappearMethod && !PTOriginalProfileWallpaperViewDidDisappear) {
+        Method inheritedDisappearMethod=class_getInstanceMethod(cls,disappearSelector);
+        if (inheritedDisappearMethod && PTMethodHasVoidBoolArgumentSignature(inheritedDisappearMethod) &&
+            class_addMethod(cls,disappearSelector,(IMP)PTProfileWallpaperViewDidDisappearHook,method_getTypeEncoding(inheritedDisappearMethod)))
+            PTOriginalProfileWallpaperViewDidDisappear=method_getImplementation(inheritedDisappearMethod);
     }
     Method layoutMethod=PTDirectMethod(cls,layoutSelector);
     if (layoutMethod && PTMethodHasSimpleSignature(layoutMethod,'v') && !PTOriginalProfileWallpaperViewDidLayoutSubviews)
@@ -829,22 +1022,15 @@ static void PTInstallProfileWallpaperHooks(void) {
     }
     PTInstallProfileHeaderOwnerHook();
 }
-static void PTVisitControllers(UIViewController *controller) {
-    if (!controller) return;
-    PTApplyInboxWallpaper(controller);
-    PTApplyProfileWallpaper(controller);
-    PTApplyProfileHeaderLayout(controller);
-    PTApplyProfileMusicToHeader(controller);
-    for (UIViewController *child in controller.childViewControllers) PTVisitControllers(child);
-    if (controller.presentedViewController) PTVisitControllers(controller.presentedViewController);
-    if ([controller isKindOfClass:UINavigationController.class]) PTVisitControllers(((UINavigationController *)controller).visibleViewController);
-    if ([controller isKindOfClass:UITabBarController.class]) PTVisitControllers(((UITabBarController *)controller).selectedViewController);
-}
 static void PTRefreshInboxWallpaperViews(void) {
     dispatch_async(dispatch_get_main_queue(),^{
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if (![scene isKindOfClass:UIWindowScene.class]) continue;
-            for (UIWindow *window in ((UIWindowScene *)scene).windows) if (window.rootViewController) PTVisitControllers(window.rootViewController);
+        PTInvalidateWallpaperRequests(NO);
+        PTInvalidateWallpaperRequests(YES);
+        for (UIViewController *controller in PTInboxWallpaperControllers.allObjects) PTApplyInboxWallpaper(controller);
+        for (UIViewController *controller in PTProfileWallpaperControllers.allObjects) {
+            PTApplyProfileWallpaper(controller);
+            PTApplyProfileHeaderLayout(controller);
+            PTApplyProfileMusicToHeader(controller);
         }
     });
 }
@@ -1135,7 +1321,7 @@ static UIColor *PTFireAccentColor(void) {
 - (void)chooseInboxWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
 - (void)chooseProfileWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
 - (void)chooseCommentWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@2,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
-- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results { [picker dismissViewControllerAnimated:YES completion:nil]; NSItemProvider *provider=results.firstObject.itemProvider; if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return; __weak typeof(self) weakSelf=self; [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error){ dispatch_async(dispatch_get_main_queue(),^{ if (!image || error) return; NSData *data=UIImageJPEGRepresentation(image,.90); NSInteger target=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; NSString *path=target==2 ? PTCommentWallpaperPath() : (target==1 ? PTProfileWallpaperPath() : PTInboxWallpaperPath()); NSError *writeError=nil; if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } [weakSelf.tableView reloadData]; if (target==2) PTRefreshCommentWallpaperViews(); else PTRefreshInboxWallpaperViews(); }); }]; }
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results { [picker dismissViewControllerAnimated:YES completion:nil]; NSItemProvider *provider=results.firstObject.itemProvider; if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return; __weak typeof(self) weakSelf=self; [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error){ dispatch_async(dispatch_get_main_queue(),^{ if (!image || error) return; NSData *data=UIImageJPEGRepresentation(image,.90); NSInteger target=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; NSString *path=target==2 ? PTCommentWallpaperPath() : (target==1 ? PTProfileWallpaperPath() : PTInboxWallpaperPath()); NSError *writeError=nil; if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } if (target!=2) PTInvalidateWallpaperRequests(target==1); [weakSelf.tableView reloadData]; if (target==2) PTRefreshCommentWallpaperViews(); else PTRefreshInboxWallpaperViews(); }); }]; }
 - (void)removeInboxWallpaper { NSString *path=PTInboxWallpaperPath(); if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil]; [self.tableView reloadData]; PTRefreshInboxWallpaperViews(); }
 - (void)removeProfileWallpaper { NSString *path=PTProfileWallpaperPath(); if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil]; [self.tableView reloadData]; PTRefreshInboxWallpaperViews(); }
 - (void)wallpaperOpacityChanged:(UISlider *)sender { [NSUserDefaults.standardUserDefaults setDouble:sender.value forKey:PTInboxWallpaperOpacityKey]; PTRefreshInboxWallpaperViews(); }
@@ -1351,7 +1537,7 @@ static void PTInstallProfileQuickControls(void) {
     if (!PTIsTargetTikTokBuild()) return;
     UIViewController *top=PTTop();
     if (![top isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")] || !top.isViewLoaded || !top.view.window) return;
-    UIView *header=PTProfileWallpaperHostView(top);
+    UIView *header=PTProfileHeaderHostView(top);
     if (!header || CGRectGetWidth(header.bounds)<180 || CGRectGetHeight(header.bounds)<80) return;
     UIButton *button=objc_getAssociatedObject(header,&PTProfileQuickControlsKey);
     if (!button) {
@@ -1386,52 +1572,28 @@ static UIWindow *PTWindow(void) {
     return nil;
 }
 static UIView *PTInboxWallpaperHostView(UIViewController *controller) {
-    UIView *base=controller.view;
-    UIWindow *window=base.window ?: PTWindow();
-    if (!window) return base;
-    // Stick with the host already in use while it is still a valid ancestor:
-    // re-picking a container on every layout pass re-parents the wallpaper and flickers.
-    UIView *sticky=objc_getAssociatedObject(controller,&PTInboxWallpaperHostKey);
-    if (sticky && sticky!=base && sticky.window==window && CGRectGetWidth(sticky.bounds)>=CGRectGetWidth(window.bounds)*.92) {
-        for (UIView *ancestor=base; ancestor; ancestor=ancestor.superview) if (ancestor==sticky) return sticky;
-    }
-    CGSize screenSize=window.bounds.size;
-    CGFloat contentBottom=screenSize.height;
-    UITabBar *tabBar=controller.tabBarController.tabBar;
-    if (tabBar.window) {
-        CGRect tabBarFrame=[tabBar convertRect:tabBar.bounds toView:window];
-        contentBottom=CGRectGetMinY(tabBarFrame);
-    }
-    UIView *bestCandidate=nil;
-    CGFloat bestHeight=0;
-    for (UIView *candidate=base.superview; candidate && candidate!=window; candidate=candidate.superview) {
-        CGRect frame=[candidate convertRect:candidate.bounds toView:window];
-        BOOL scrolling=[candidate isKindOfClass:UIScrollView.class] || [candidate isKindOfClass:UITableViewCell.class] ||
-            [candidate isKindOfClass:UICollectionViewCell.class];
-        if (!scrolling && CGRectGetWidth(frame)>=screenSize.width*.92 &&
-            CGRectGetMinY(frame)<=screenSize.height*.18 && CGRectGetMaxY(frame)>=contentBottom-4 &&
-            CGRectGetHeight(frame)>bestHeight) {
-            bestCandidate=candidate;
-            bestHeight=CGRectGetHeight(frame);
-        }
-    }
-    return bestCandidate ?: base;
+    if (!controller || !controller.isViewLoaded) return nil;
+    return controller.view;
 }
 static UIView *PTProfileWallpaperHostView(UIViewController *controller) {
+    if (!controller || !controller.isViewLoaded) return nil;
+    return controller.view;
+}
+static UIView *PTProfileHeaderHostView(UIViewController *controller) {
+    if (!controller || !controller.isViewLoaded) return nil;
     SEL selector=sel_registerName("headerTopContainerView");
-    Class bannerClass=objc_getClass("TTKProfileHeaderTopContainerView");
+    Class headerClass=objc_getClass("TTKProfileHeaderTopContainerView");
     if ([controller respondsToSelector:selector]) {
         UIView *header=((UIView *(*)(id,SEL))objc_msgSend)(controller,selector);
         if (header && [header isKindOfClass:UIView.class]) return header;
     }
-    if (bannerClass && controller.isViewLoaded) {
-        NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:controller.view];
-        while (pending.count) {
-            UIView *view=pending.lastObject;
-            [pending removeLastObject];
-            if ([view isKindOfClass:bannerClass]) return view;
-            [pending addObjectsFromArray:view.subviews];
-        }
+    if (!headerClass) return nil;
+    NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:controller.view];
+    while (pending.count) {
+        UIView *view=pending.lastObject;
+        [pending removeLastObject];
+        if ([view isKindOfClass:headerClass]) return view;
+        [pending addObjectsFromArray:view.subviews];
     }
     return nil;
 }
@@ -1488,7 +1650,7 @@ static BOOL PTIsProfileHeaderController(UIViewController *controller) {
 }
 static void PTApplyProfileHeaderLayout(UIViewController *controller) {
     if (!PTIsTargetTikTokBuild() || !PTProfileHeaderLayoutEnabled() || !PTIsProfileHeaderController(controller) || !controller.isViewLoaded || !controller.view.window) return;
-    UIView *topContainer=PTProfileWallpaperHostView(controller);
+    UIView *topContainer=PTProfileHeaderHostView(controller);
     if (!topContainer || ![NSStringFromClass(topContainer.class) isEqualToString:@"TTKProfileHeaderTopContainerView"]) return;
     UIView *header=PTFindProfileHeaderView(topContainer);
     UIView *avatar=PTFindProfileAvatarSection(header);
@@ -1986,6 +2148,7 @@ static void PTInstallViewDidAppearHook(void) {
             PTRefresh();
         }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            PTDeactivateWallpaperControllers();
             PTPauseLiquidGlassTabBarAnimations();
         }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {

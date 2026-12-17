@@ -1,6 +1,6 @@
 # Profile and Inbox Wallpaper Rendering Design
 
-**Status:** Proposed; awaiting user review. This document describes the design only. No product code has been changed.
+**Status:** Implemented in source; exact-device visual and performance validation remain outstanding and unverified.
 
 ## Intent
 
@@ -21,7 +21,13 @@ Make the custom Profile and Inbox wallpapers cover each screen’s full TikTok c
 
 Before finalizing any root-cause claim, reproduce on TikTok `com.zhiliaoapp.musically` 47.6.0 build `476038` and capture a controlled before/after profile of main-thread work, frame hitches and image dimensions. If the symptom cannot be reproduced or runtime tools are unavailable, report that limitation rather than claim the hypothesis is proven. Use exact-build hierarchy evidence to choose host and surface views; class names or source inspection alone do not establish a private view’s visual role.
 
-**Current device-access status:** exact-build testing is unavailable or uncertain. A future implementation plan may include repository tests and a Theos build, but must mark runtime profiling and acceptance as blocked until exact-build access or equivalent evidence is available; do not claim the root cause or on-device behavior is verified.
+**Current device-access status:** exact-build testing remains unavailable. The user later explicitly authorized a code-side fix without waiting for device evidence. Accordingly, the implementation uses each screen controller's own `view` as its stable host rather than guessing a private ancestor, but this source choice does not prove the root maps to the requested visible screen area on device. Runtime profiling and acceptance remain blocked until exact-build access or equivalent evidence is available; do not claim the root cause or on-device behavior is verified.
+
+## Implementation notes
+
+`Tweak.xm` now attaches one full-bounds, noninteractive aspect-fill `UIImageView` to the loaded Profile or Inbox controller root. The Profile circle and header-layout code use a separate `PTProfileHeaderHostView`, preserving the native `headerTopContainerView` selector and `TTKProfileHeaderTopContainerView` fallback. ImageIO thumbnail creation runs on a serial background queue; a bounded cache is keyed by local file identity and requested pixel dimensions, and main-thread publication is guarded against stale generation, path, host, or visibility. Settings refreshes invalidate request deduplication before reapplying controllers, causing file identity to be recalculated for same-path replacements while unchanged thumbnails remain cache hits. Controller disappearance and app resignation invalidate work and restore saved native appearance. Opacity refreshes target weakly registered controllers rather than walking all active window controller trees.
+
+The surface-transparency implementation preserves and restores original colors, table-cell background configurations, and visual effects. In the absence of hierarchy evidence, it retains recursive processing of eligible descendants, but only when first preparing or restoring a host—not on every layout pass. The exact surfaces needed for visibility, and their visual side effects, remain a device-validation item rather than a verified design assumption.
 
 ## Approaches considered
 

@@ -6,19 +6,19 @@ TikTokTweak is an arm64 Theos tweak for TikTok iOS 47.6.0, build 476038. It keep
 
 Manage the Inbox wallpaper from FireTok settings, opened with the circular Profile button on your own account. TikTokTweak does not add a floating shortcut icon to the Inbox screen.
 
-The wallpaper attaches to the nearest full width, full height ancestor of `TTKInboxWidgetViewController`, not to the shorter list widget. This includes the top Inbox header and suggestions area and avoids the severe crop caused by fitting the image only into the lower list. Inbox surfaces become transparent, and the tweak reapplies that transparency after Inbox layouts so reused and newly created rows do not cover the wallpaper with opaque backgrounds.
+The wallpaper is a stable, noninteractive, aspect-fill backplate attached to `TTKInboxWidgetViewController.view` and sized to that controller root's full bounds. It is never attached to the application window. ImageIO creates a display-sized thumbnail off the main thread; a bounded cache reuses it by file identity and pixel size, and stale requests are discarded. Settings refreshes recheck file identity, including when a file at the same path has been replaced. Inbox surfaces are prepared once per activation; cells created later are prepared on their first layout instead of recursively reprocessing the whole tree on every layout pass.
 
 The default opacity is 48 percent. TikTokTweak settings lets you choose a value from 12 to 80 percent. Removing the image restores the saved surface colors.
 
 Open FireTok from the circular Profile button to choose an Inbox image and adjust its controls. No FireTok row is added to TikTok's Settings and privacy screen. Choose one still image from Photos. TikTokTweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos library access.
 
-## Profile banner wallpaper
+## Profile wallpaper
 
-Manage the profile banner from FireTok settings, opened with the circular Profile button. This reuses the existing Profile circle rather than adding a second floating shortcut.
+Manage the Profile wallpaper from FireTok settings, opened with the circular Profile button. This reuses the existing Profile circle rather than adding a second floating shortcut.
 
-A separate `TTKProfileHomeViewController` hook targets the `TTKProfileHeaderTopContainerView` returned by `headerTopContainerView`. The current implementation is a header wallpaper, not a verified full-screen Profile backplate. The settings menu includes actions to choose, replace, adjust opacity, and remove the image. The profile image is stored separately from the Inbox wallpaper.
+A separate `TTKProfileHomeViewController` hook attaches the same stable backplate to `TTKProfileHomeViewController.view`, sized to the full controller root bounds rather than the header container. Header-specific features, including the FireTok circle and header layout, continue to use the native header-container lookup. Image decoding/downsampling, cache identity, stale-result rejection, refresh-time file-identity checks, and lifecycle restoration follow the Inbox path. The settings menu includes actions to choose, replace, adjust opacity, and remove the image. The profile image is stored separately from the Inbox wallpaper.
 
-Both wallpaper features are local display customizations. Images are not uploaded or synced to TikTok. They do not change what other users see and do not affect individual DM or chat wallpapers. The profile banner appears only on the signed in user's own profile and does not hook other people's profile pages.
+Both wallpaper features are local display customizations. Images are not uploaded or synced to TikTok. They do not change what other users see and do not affect individual DM or chat wallpapers. The Profile wallpaper appears only on the signed-in user's own profile and does not hook other people's profile pages.
 
 ## FireTok menu and welcome banner
 
@@ -34,9 +34,9 @@ TikTokTweak installs the wrappers only for bundle `com.zhiliaoapp.musically`, ve
 
 ## Limitations and testing
 
-The requested full-screen Profile and Inbox expansion and the reported flicker/lag investigation remain **blocked pending exact-build evidence** in ESign on TikTok 47.6.0 build 476038. No hierarchy captures or controlled frame-performance trace are available, so this revision does not change wallpaper roots or transparency and does not claim a measured root cause. Current host selection and full-screen coverage require device validation; a successful CI build would not prove their runtime behavior.
+The Profile and Inbox code now uses controller-root backplates, asynchronous ImageIO downsampling, caching, generation-checked publication, and lifecycle restoration. This is a source-code change selected to remove synchronous full-image decoding, heuristic ancestor switching, and repeated wallpaper tree work. No hierarchy capture or controlled frame-performance trace from TikTok 47.6.0 build 476038 is available, so the original glitch's root cause and the screens' actual visual coverage/performance remain **unverified on device**. A successful host test suite or CI build does not prove runtime behavior.
 
-Test photo selection, header and suggestions coverage, opacity, removal, and switching between tabs. Confirm that the banner stays local and appears only on the signed in user's own profile.
+On the exact supported build, test photo selection, Profile and Inbox controller-root coverage, opacity, removal, scroll/cell reuse, switching between tabs, and background/foreground restoration. Confirm the images stay local and Profile appears only on the signed-in user's own profile.
 
 A successful CI build is not an on device test. Check the profile background UI gate separately. Its device behavior and server acceptance remain unverified.
 

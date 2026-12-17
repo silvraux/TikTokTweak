@@ -304,6 +304,178 @@ static void validate_bridges(Class cls, IMP original) {
         self.assertIn("if (!bar.window || bar.hidden || bar.alpha<.01)", apply)
         self.assertIn("setWhiteFlowEnabled:NO", apply)
 
+    def test_profile_and_inbox_wallpapers_use_full_controller_root(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        inbox_host = source.split("static UIView *PTInboxWallpaperHostView(UIViewController *controller) {", 1)[1].split(
+            "static UIView *PTProfileWallpaperHostView", 1
+        )[0]
+        profile_host = source.split("static UIView *PTProfileWallpaperHostView(UIViewController *controller) {", 1)[1].split(
+            "static UIView *PTProfileHeaderHostView", 1
+        )[0]
+        self.assertIn("return controller.view;", inbox_host)
+        self.assertIn("return controller.view;", profile_host)
+        self.assertNotIn("PTWindow()", inbox_host)
+        self.assertNotIn("headerTopContainerView", profile_host)
+        self.assertNotIn("PTProfileHeaderTopContainerView", profile_host)
+
+        inbox_apply = source.split("static void PTApplyInboxWallpaper(UIViewController *controller) {", 1)[1].split(
+            "static void PTApplyProfileWallpaper", 1
+        )[0]
+        profile_apply = source.split("static void PTApplyProfileWallpaper(UIViewController *controller) {", 1)[1].split(
+            "static IMP PTOriginalInboxViewDidLoad", 1
+        )[0]
+        for apply in (inbox_apply, profile_apply):
+            self.assertIn("wallpaper.frame=host.bounds", apply)
+            self.assertIn("UIViewContentModeScaleAspectFill", apply)
+            self.assertIn("wallpaper.userInteractionEnabled=NO", apply)
+            self.assertIn("wallpaper.accessibilityElementsHidden=YES", apply)
+        self.assertNotIn("frame.size.height=MIN", profile_apply)
+
+    def test_wallpaper_images_use_cached_background_imageio_downsampling(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("#import <ImageIO/ImageIO.h>", source)
+        self.assertRegex(makefile, r"TikTokTweak_FRAMEWORKS\s*=.*\bImageIO\b")
+        cache_key = source.split("static NSString *PTWallpaperCacheKeyForPath", 1)[1].split(
+            "static UIImage *PTCreateWallpaperThumbnail", 1
+        )[0]
+        thumbnail = source.split("static UIImage *PTCreateWallpaperThumbnail", 1)[1].split(
+            "static void PTRequestWallpaperImage", 1
+        )[0]
+        request = source.split("static void PTRequestWallpaperImage", 1)[1].split(
+            "static void PTApplyInboxWallpaper", 1
+        )[0]
+        for identity in ("NSFileSize", "NSFileModificationDate", "NSFileSystemFileNumber", "pixelSize.width", "pixelSize.height"):
+            self.assertIn(identity, cache_key)
+        self.assertIn("NSCache<NSString *,UIImage *> *", source)
+        self.assertIn("CGImageSourceCreateWithURL", thumbnail)
+        self.assertIn("kCGImageSourceCreateThumbnailFromImageAlways", thumbnail)
+        self.assertIn("kCGImageSourceThumbnailMaxPixelSize", thumbnail)
+        self.assertIn("dispatch_async(PTWallpaperDecodeQueue()", request)
+        self.assertIn("dispatch_async(dispatch_get_main_queue()", request)
+        self.assertIn("requestGeneration", request)
+        self.assertIn("PTWallpaperCacheKeyForPath", request)
+
+    def test_wallpaper_layout_and_opacity_refresh_avoid_repeated_tree_scans(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        profile_apply = source.split("static void PTApplyProfileWallpaper(UIViewController *controller) {", 1)[1].split(
+            "static IMP PTOriginalInboxViewDidLoad", 1
+        )[0]
+        self.assertIn("PTPrepareProfileWallpaperHost(host)", profile_apply)
+        self.assertNotIn("PTSetScrollSurfaces(host,YES)", profile_apply)
+        cell_hooks = source.split("static void PTTableCellLayoutHook(id self, SEL _cmd) {", 1)[1].split(
+            "static void PTInstallInboxWallpaperHooks", 1
+        )[0]
+        self.assertIn("PTWallpaperCellPreparedKey", cell_hooks)
+        self.assertIn("PTSetScrollSurfaces((UIView *)self,YES)", cell_hooks)
+        self.assertIn("PTViewIsInsideActiveWallpaperHost", cell_hooks)
+        refresh = source.split("static void PTRefreshInboxWallpaperViews(void) {", 1)[1].split(
+            "static void PTLiquidGlassTabBarLayoutHook", 1
+        )[0]
+        self.assertIn("PTInboxWallpaperControllers.allObjects", refresh)
+        self.assertIn("PTProfileWallpaperControllers.allObjects", refresh)
+        self.assertNotIn("PTVisitControllers(window.rootViewController)", refresh)
+
+    def test_wallpaper_async_completion_rejects_stale_host_path_and_generation(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        request = source.split("static void PTRequestWallpaperImage", 1)[1].split(
+            "static void PTApplyInboxWallpaper", 1
+        )[0]
+        self.assertIn("dispatch_async(PTWallpaperDecodeQueue()", request)
+        self.assertIn("dispatch_async(dispatch_get_main_queue()", request)
+        for current_state in (
+            "currentGeneration!=requestGeneration",
+            "currentRequest isEqualToString:cacheKey",
+            "objc_getAssociatedObject(strongController,hostKey)!=strongHost",
+            "!strongController.view.window",
+            "currentPath isEqualToString:path",
+            "currentCacheKey isEqualToString:cacheKey",
+        ):
+            self.assertIn(current_state, request)
+
+    def test_wallpaper_missing_or_invalid_file_clears_stale_image_state(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        request = source.split("static void PTRequestWallpaperImage", 1)[1].split(
+            "static void PTApplyInboxWallpaper", 1
+        )[0]
+        missing_file = request.split("if (!cacheKey)", 1)[1].split("UIImage *cached", 1)[0]
+        self.assertIn("wallpaper.image=nil", missing_file)
+        self.assertIn("PTWallpaperRequestKeyKey,nil", missing_file)
+        self.assertIn("PTWallpaperLoadedCacheKey,nil", missing_file)
+        for controller in ("PTApplyInboxWallpaper", "PTApplyProfileWallpaper"):
+            apply = source.split(f"static void {controller}(UIViewController *controller) {{", 1)[1].split(
+                "static void PTApplyProfileWallpaper" if controller == "PTApplyInboxWallpaper" else "static void PTDeactivateWallpaperForController",
+                1,
+            )[0]
+            self.assertIn("if (!wallpaper.image)", apply)
+            self.assertIn("PTReset", apply)
+
+    def test_wallpaper_deactivation_restores_surfaces_and_preserves_native_interaction(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        deactivate = source.split("static void PTDeactivateWallpaperForController", 1)[1].split(
+            "static void PTDeactivateWallpaperControllers", 1
+        )[0]
+        self.assertIn("wallpaper.hidden=YES", deactivate)
+        self.assertIn("PTInvalidateWallpaperImageRequest(wallpaper)", deactivate)
+        self.assertIn("PTResetProfileWallpaperHost(host)", deactivate)
+        self.assertIn("PTResetInboxHost(host)", deactivate)
+        self.assertIn("PTDeactivateWallpaperForController((UIViewController *)self,NO)", source)
+        self.assertIn("PTDeactivateWallpaperForController((UIViewController *)self,YES)", source)
+        resign = source.split("UIApplicationWillResignActiveNotification", 1)[1].split("}];", 1)[0]
+        self.assertIn("PTDeactivateWallpaperControllers()", resign)
+        for controller in ("PTApplyInboxWallpaper", "PTApplyProfileWallpaper"):
+            apply = source.split(f"static void {controller}(UIViewController *controller) {{", 1)[1].split(
+                "static void PTApplyProfileWallpaper" if controller == "PTApplyInboxWallpaper" else "static void PTDeactivateWallpaperForController",
+                1,
+            )[0]
+            self.assertIn("wallpaper.userInteractionEnabled=NO", apply)
+            self.assertIn("wallpaper.accessibilityElementsHidden=YES", apply)
+            self.assertIn("insertSubview:wallpaper atIndex:0", apply)
+
+    def test_wallpaper_docs_distinguish_implementation_from_device_verification(self):
+        readme = (ROOT / "README.md").read_text().lower()
+        plan = (ROOT / "docs/superpowers/plans/2026-12-16-profile-inbox-wallpaper-rendering.md").read_text().lower()
+        design = (ROOT / "docs/superpowers/specs/2026-12-16-profile-inbox-wallpaper-rendering-design.md").read_text().lower()
+        for document in (readme, plan, design):
+            self.assertIn("controller", document)
+            self.assertIn("unverified", document)
+            self.assertIn("device", document)
+        self.assertIn("imageio", readme)
+        self.assertIn("exact-device visual and performance validation remain outstanding", design)
+        self.assertNotIn("does not change wallpaper roots or transparency", readme)
+
+    def test_profile_wallpaper_root_keeps_header_feature_host_separate(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        self.assertTrue("static UIView *PTProfileHeaderHostView" in source, "Profile header features need a dedicated header container host")
+        self.assertIn("static UIView *PTProfileWallpaperHostView", source)
+        header_helper = source.split("static UIView *PTProfileHeaderHostView", 1)[1].split(
+            "static BOOL PTProfileHeaderLayoutEnabled", 1
+        )[0]
+        self.assertIn('sel_registerName("headerTopContainerView")', header_helper)
+        self.assertIn('TTKProfileHeaderTopContainerView', header_helper)
+        quick_controls = source.split("static void PTInstallProfileQuickControls(void) {", 1)[1].split(
+            "static UIWindow *PTWindow(void)", 1
+        )[0]
+        header_layout = source.split("static void PTApplyProfileHeaderLayout(UIViewController *controller) {", 1)[1].split(
+            "static UIViewController *PTTop(void)", 1
+        )[0]
+        self.assertIn("PTProfileHeaderHostView(top)", quick_controls)
+        self.assertIn("PTProfileHeaderHostView(controller)", header_layout)
+        wallpaper_host = source.split("static UIView *PTProfileWallpaperHostView(UIViewController *controller) {", 1)[1].split(
+            "static UIView *PTProfileHeaderHostView", 1
+        )[0]
+        self.assertIn("return controller.view;", wallpaper_host)
+
+    def test_wallpaper_refresh_rechecks_same_path_file_identity(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        refresh = source.split("static void PTRefreshInboxWallpaperViews(void) {", 1)[1].split(
+            "static void PTLiquidGlassTabBarLayoutHook", 1
+        )[0]
+        for invalidate_call in ("PTInvalidateWallpaperRequests(NO)", "PTInvalidateWallpaperRequests(YES)"):
+            self.assertIn(invalidate_call, refresh)
+        self.assertLess(refresh.index("PTInvalidateWallpaperRequests(NO)"), refresh.index("PTInboxWallpaperControllers.allObjects"))
+        self.assertLess(refresh.index("PTInvalidateWallpaperRequests(YES)"), refresh.index("PTProfileWallpaperControllers.allObjects"))
+
     def test_documentation_describes_only_profile_circle_access_and_white_edge(self):
         readme = (ROOT / "README.md").read_text().lower()
         diagnostics = (ROOT / "docs/LOCAL_LAYOUT_DIAGNOSTICS.md").read_text().lower()

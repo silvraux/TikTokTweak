@@ -8,7 +8,6 @@ TWEAK_NAME = TikTokTweak
 
 TikTokTweak_FILES = Tweak.xm
 TikTokTweak_CFLAGS = -fobjc-arc
-TikTokTweak_FRAMEWORKS = UIKit Foundation Photos PhotosUI QuartzCore AVFoundation MediaPlayer UniformTypeIdentifiers
+TikTokTweak_FRAMEWORKS = UIKit Foundation Photos PhotosUI ImageIO QuartzCore AVFoundation MediaPlayer UniformTypeIdentifiers
 
 include $(THEOS_MAKE_PATH)/tweak.mk
-
