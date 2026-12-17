@@ -1,6 +1,6 @@
 # Profile and Inbox Wallpaper Rendering Implementation Plan
 
-**Status:** Code implementation complete; host-side tests pass. GitHub Actions build and exact-device acceptance are pending. The user explicitly authorized the code change without the earlier exact-build evidence gate; this authorization does not verify runtime behavior.
+**Status:** Code implementation complete; host-side tests and the exact-commit GitHub Actions Theos build pass. Exact-device acceptance remains pending. The user explicitly authorized the code change without the earlier exact-build evidence gate; this authorization does not verify runtime behavior.
 
 **Goal:** Render local Profile and Inbox wallpapers as stable, noninteractive backplates across each screen controller's complete view bounds, while removing synchronous full-image decoding and repeated broad work from layout callbacks.
 
@@ -32,7 +32,7 @@ The wallpaper host choice is now the screen controller's own root view by user a
 - **Host suite:** `python3 -m unittest discover -s tests -v` — 34 tests passed.
 - **Whitespace:** `git diff --check` — passed.
 - **Local Theos build:** unavailable in this sandbox (`THEOS` is unset and no Theos installation was detected); no local package build is claimed.
-- **GitHub Actions:** run `49960529770` for commit `dce4bafade1a24364daebba7708effa36afe601d` passed contract tests and Theos setup but failed compiling at `Tweak.xm:701` on the unqualified pointer-to-pointer ARC ownership. The explicit-branch fix is ready for a follow-up push; its CI result is pending.
+- **GitHub Actions:** run `49960529770` for commit `dce4bafade1a24364daebba7708effa36afe601d` passed contract tests and Theos setup but failed compiling at `Tweak.xm:701` on the unqualified pointer-to-pointer ARC ownership. After replacing that indirection with explicit branches and adding an ARC compile regression test, run `49960901621` for follow-up commit `631623c117ce294d8e105c1274183805ee416726` passed repository contract tests, Theos setup, dylib compilation, and artifact upload.
 - **Device runtime:** unverified. Still required on TikTok `com.zhiliaoapp.musically` 47.6.0 build `476038`: full visible coverage and safe-area/tab-bar behavior, aspect-fill after rotation, interaction and cell reuse, first display and replacement/removal, tab switching, app foreground/background, opacity, and native-surface restoration. Compare controlled before/after frame-hitch and main-thread evidence before claiming the glitch is fixed at runtime.
 
 ## Files and extension points
