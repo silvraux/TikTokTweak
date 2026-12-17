@@ -10,6 +10,11 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-16-profile-inbox-wallpaper-rendering-design.md](../specs/2026-12-16-profile-inbox-wallpaper-rendering-design.md)
 
+## Current status
+
+- Exact-build hierarchy and controlled performance evidence are unavailable, so Task 1 remains **BLOCKED**. No Profile/Inbox wallpaper host, full-screen geometry, or transparency implementation was changed.
+- GitHub Actions run [49957017272](https://github.com/silvraux/TikTokTweak/actions/runs/49957017272) passed the repository test suite and package build for the related FireTok update. This is build evidence only, not wallpaper-root, rendering, or device-performance validation.
+
 ## Global Constraints
 
 - Preserve the exact app/version/build guard and iOS 15+ support floor: `com.zhiliaoapp.musically`, `47.6.0`, build `476038`, iOS 15+.

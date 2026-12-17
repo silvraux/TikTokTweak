@@ -126,11 +126,11 @@
 
   Expected: command exits 0 and produces the package under `packages/`.
 
-- [ ] **Step 3: Require the repository CI build and artifact checks** — pending push/CI result.
+- [x] **Step 3: Require the repository CI build and artifact checks** — GitHub Actions run [49957017272](https://github.com/silvraux/TikTokTweak/actions/runs/49957017272) passed for commit `64010e2`, including tests, Theos packaging, package extraction, dylib check, and artifact upload.
 
   Run the candidate branch through `.github/workflows/build.yml`; its exact gates are `python3 -m unittest discover -s tests -v` followed by `make clean package FINALPACKAGE=1` and the workflow’s package extraction (`ar -x`, `tar -xf data.tar.*`) and dylib check (`find . -name "*.dylib"`).
 
-  Expected: the macOS 15 workflow passes and uploads a non-empty `TikTokTweak-dylib` artifact. Do not alter the workflow for this feature.
+  Expected: the macOS 15 workflow passes and uploads a non-empty `TikTokTweak-dylib` artifact. Do not alter the workflow for this feature. The successful CI job is package evidence only; it does not establish device rendering or interaction.
 
 - [ ] **Step 4: Validate the exact supported build on device** — BLOCKED pending exact-build device access.
 
