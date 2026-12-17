@@ -124,16 +124,14 @@ static void validate_bridges(Class cls, IMP original) {
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_fyp_layout_uses_stable_root_coordinates_and_noninteractive_glass(self):
+    def test_fyp_layout_positions_buttons_without_inserting_glass_underlay(self):
         source = (ROOT / "Tweak.xm").read_text()
         layout = source.split("static BOOL PTApplyFYPLayoutToInteractionRoot(", 1)[1].split("static void PTApplyFYPLayout(", 1)[0]
         self.assertIn("PTFYPBaseCenterInRoot", layout)
         self.assertIn("PTSetFYPGroupCenterInRoot", layout)
         self.assertNotIn("CGAffineTransformTranslate", layout)
-        glass = source.split("static UIVisualEffectView *PTFYPGlassBackdrop", 1)[1].split("static UIView *PTFindFYPSearchLabel", 1)[0]
-        self.assertIn("TikTokTweakFYPActionGlass", glass)
-        self.assertIn("glass.userInteractionEnabled=NO", glass)
-        self.assertIn("glass.accessibilityElementsHidden=YES", glass)
+        self.assertNotIn("PTFYPGlassBackdrop", source)
+        self.assertNotIn("TikTokTweakFYPActionGlass", source)
 
     def test_comment_wallpaper_is_guarded_local_and_noninteractive(self):
         source = (ROOT / "Tweak.xm").read_text()

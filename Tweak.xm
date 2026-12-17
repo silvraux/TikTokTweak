@@ -1722,7 +1722,6 @@ static void PTPresentDiagnosticsResult(BOOL saved, NSError *error) {
 static char PTFYPBaseTransformKey;
 static char PTFYPBaseCenterInRootKey;
 static char PTFYPBaseParentIdentityKey;
-static char PTFYPGlassBackdropKey;
 static char PTFYPLayoutRootKey;
 static char PTFYPBurstScheduledKey;
 static BOOL PTViewHasExactClass(UIView *view, NSString *className) {
@@ -1772,29 +1771,6 @@ static void PTSetFYPGroupCenterInRoot(UIView *view, UIView *root, CGPoint center
     NSValue *base=objc_getAssociatedObject(view,transformKey);
     view.transform=base ? base.CGAffineTransformValue : CGAffineTransformIdentity;
     view.center=[view.superview convertPoint:center fromView:root];
-}
-static UIVisualEffectView *PTFYPGlassBackdrop(UIView *actions) {
-    UIVisualEffectView *glass=objc_getAssociatedObject(actions,&PTFYPGlassBackdropKey);
-    if (glass && glass.superview!=actions.superview) {
-        [glass removeFromSuperview];
-        glass=nil;
-    }
-    if (!glass && actions.superview) {
-        glass=[[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
-        glass.accessibilityIdentifier=@"TikTokTweakFYPActionGlass";
-        glass.userInteractionEnabled=NO;
-        glass.isAccessibilityElement=NO;
-        glass.accessibilityElementsHidden=YES;
-        glass.layer.cornerCurve=kCACornerCurveContinuous;
-        glass.layer.cornerRadius=18;
-        glass.layer.borderWidth=.7;
-        glass.layer.borderColor=[UIColor colorWithWhite:1 alpha:.26].CGColor;
-        glass.contentView.backgroundColor=[UIColor colorWithWhite:.08 alpha:.12];
-        glass.clipsToBounds=YES;
-        [actions.superview insertSubview:glass belowSubview:actions];
-        objc_setAssociatedObject(actions,&PTFYPGlassBackdropKey,glass,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    return glass;
 }
 static UIView *PTFindFYPSearchLabel(UIView *view) {
     if (!view || view.hidden || view.alpha<.05) return nil;
@@ -1879,13 +1855,6 @@ static BOOL PTApplyFYPLayoutToInteractionRoot(UIView *interactionRoot) {
     CGFloat captionCenterY=CGRectGetMaxY(rootBounds)-captionHeight*.5-12;
     PTSetFYPGroupCenterInRoot(actions,interactionRoot,CGPointMake(leftCenterX,actionCenterY),&PTFYPBaseTransformKey);
     PTSetFYPGroupCenterInRoot(creatorAndCaption,interactionRoot,CGPointMake(rightCenterX,captionCenterY),&PTFYPBaseTransformKey);
-    UIVisualEffectView *glass=PTFYPGlassBackdrop(actions);
-    if (glass && actions.superview) {
-        glass.effect=[UIBlurEffect effectWithStyle:interactionRoot.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark ? UIBlurEffectStyleSystemThinMaterialDark : UIBlurEffectStyleSystemThinMaterialLight];
-        CGRect actionRect=[actions convertRect:actions.bounds toView:actions.superview];
-        glass.frame=CGRectInset(actionRect,-7,-6);
-        [actions.superview insertSubview:glass belowSubview:actions];
-    }
     search.hidden=YES;
     PTHideFYPSubtitleViews(interactionRoot);
     if (interactionRoot.superview) PTHideFYPSubtitleViews(interactionRoot.superview);
