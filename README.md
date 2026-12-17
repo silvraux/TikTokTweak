@@ -4,27 +4,27 @@ TikTokTweak is an arm64 Theos tweak for TikTok iOS 47.6.0, build 476038. It keep
 
 ## Inbox wallpaper
 
-Manage the Inbox wallpaper from the TikTokTweak settings menu. TikTokTweak does not add a floating shortcut icon to the Inbox screen.
+Manage the Inbox wallpaper from FireTok settings, opened with the circular Profile button on your own account. TikTokTweak does not add a floating shortcut icon to the Inbox screen.
 
 The wallpaper attaches to the nearest full width, full height ancestor of `TTKInboxWidgetViewController`, not to the shorter list widget. This includes the top Inbox header and suggestions area and avoids the severe crop caused by fitting the image only into the lower list. Inbox surfaces become transparent, and the tweak reapplies that transparency after Inbox layouts so reused and newly created rows do not cover the wallpaper with opaque backgrounds.
 
 The default opacity is 48 percent. TikTokTweak settings lets you choose a value from 12 to 80 percent. Removing the image restores the saved surface colors.
 
-The Settings and privacy screen includes a native looking FireTok settings row in the verified visual gap below Activity and above Account. The row has a flame icon and separate Inbox controls. Choose one still image from Photos. TikTokTweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos library access.
+Open FireTok from the circular Profile button to choose an Inbox image and adjust its controls. No FireTok row is added to TikTok's Settings and privacy screen. Choose one still image from Photos. TikTokTweak stores a JPEG in TikTok's local Documents directory and does not request broad Photos library access.
 
 ## Profile banner wallpaper
 
-Manage the profile banner from the TikTokTweak settings menu. TikTokTweak does not add a floating shortcut icon to the profile view.
+Manage the profile banner from FireTok settings, opened with the circular Profile button. This reuses the existing Profile circle rather than adding a second floating shortcut.
 
-A separate `TTKProfileHomeViewController` hook targets the verified `TTKProfileHeaderTopContainerView` returned by `headerTopContainerView`. It does not tint the entire profile page. The settings menu includes actions to choose, replace, adjust opacity, and remove the image. The profile banner is stored separately from the Inbox wallpaper.
+A separate `TTKProfileHomeViewController` hook targets the `TTKProfileHeaderTopContainerView` returned by `headerTopContainerView`. The current implementation is a header wallpaper, not a verified full-screen Profile backplate. The settings menu includes actions to choose, replace, adjust opacity, and remove the image. The profile image is stored separately from the Inbox wallpaper.
 
 Both wallpaper features are local display customizations. Images are not uploaded or synced to TikTok. They do not change what other users see and do not affect individual DM or chat wallpapers. The profile banner appears only on the signed in user's own profile and does not hook other people's profile pages.
 
 ## FireTok menu and welcome banner
 
-Open FireTok settings from the guarded profile menu long press or the FireTok tab button. The menu is not injected into TikTok's Settings and privacy table.
+Tap the circular Profile button labelled FireTok to open FireTok settings. This Profile-circle control is the only FireTok entry: there is no native Settings and privacy row, long-press route, or bottom-tab shortcut.
 
-The screen uses a native grouped settings list with a FireTok header, a restrained ember accent, and the system light and dark colors. The first time it is opened, a local in app banner says **Welcome to firetok** and dismisses itself. It is not a system notification and is not uploaded or synced.
+The screen uses a UIKit inset-grouped settings list with standard switches, section headers, a restrained ember accent, and system light and dark colors. The first time it is opened, a local in-app banner says **Welcome to firetok** and dismisses itself. It is not a system notification and is not uploaded or synced.
 
 ## Profile background option
 
@@ -34,7 +34,7 @@ TikTokTweak installs the wrappers only for bundle `com.zhiliaoapp.musically`, ve
 
 ## Limitations and testing
 
-The expanded Inbox host and profile banner behavior still need on device validation in ESign on the exact TikTok build. TikTok's internal view hierarchy can vary, so a successful CI build does not prove that every Inbox section or banner surface is transparent on a device.
+The requested full-screen Profile and Inbox expansion and the reported flicker/lag investigation remain **blocked pending exact-build evidence** in ESign on TikTok 47.6.0 build 476038. No hierarchy captures or controlled frame-performance trace are available, so this revision does not change wallpaper roots or transparency and does not claim a measured root cause. Current host selection and full-screen coverage require device validation; a successful CI build would not prove their runtime behavior.
 
 Test photo selection, header and suggestions coverage, opacity, removal, and switching between tabs. Confirm that the banner stays local and appears only on the signed in user's own profile.
 
@@ -48,7 +48,7 @@ The action controls move as one native group to the left side, with a noninterac
 
 Fully quit and relaunch TikTok after replacing the injected dylib. The previous binary did not record original parents or constraints, so its live mutations cannot be repaired safely in place. Do not inject the old and new binaries together.
 
-The bottom capsule uses a public API ultra thin blur and material approximation of Liquid Glass. It is not Apple's native Liquid Glass implementation. A light blue LED rim surrounds the capsule, with a chased highlight moving along it. A masked RGB light flows around the rim. A small blue LED rises above the Create tab. These are decorative, non interactive layers and are removed with the capsule.
+The bottom capsule uses a public API ultra-thin blur and material approximation of Liquid Glass; it is not Apple's native Liquid Glass implementation. A faint white contour and one white flowing light highlight segment run around the capsule edge. There are no RGB, blue, or Create-tab decorative lights. The effect is noninteractive, pauses when the app is inactive, and leaves only the static contour when Reduce Motion is enabled.
 
 On TikTok 47.6.0, build 476038, the capsule attaches only to a verified five control native host. The host is either a public `UITabBar` or TikTok's exact `TTKTabBar` under `TTKTabBarController_hmd_subfix_`. The tweak does not move, resize, replace, or intercept any native tab control.
 
@@ -60,7 +60,7 @@ If TikTok uses an opaque private background outside public tab bar appearance co
 
 ### Capture the missing hierarchy
 
-Open **Settings and privacy, then FireTok, then FireTok settings, then Local layout diagnostics, then Capture hierarchy in 10 seconds**. Dismiss the notice, return to the FYP, and keep TikTok in the foreground.
+Tap the circular Profile button, open **Local Layout Diagnostics**, then choose **Capture hierarchy in 10 seconds**. Dismiss the notice, return to the FYP, and keep TikTok in the foreground.
 
 After the one shot capture, choose **Export saved diagnostics**, then choose **Save to Files** in the standard iOS share sheet. You do not need to copy the long viewer text. Nothing is uploaded or synced automatically. See [the diagnostic guide](docs/LOCAL_LAYOUT_DIAGNOSTICS.md) for scope and limitations.
 

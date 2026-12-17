@@ -160,6 +160,227 @@ static void validate_bridges(Class cls, IMP original) {
         workflow = (ROOT / ".github/workflows/build.yml").read_text()
         self.assertIn("python3 -m unittest discover -s tests -v", workflow)
 
+    def test_profile_circle_is_target_guarded_and_opens_only_from_profile(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        installer = source.split("static void PTInstallProfileQuickControls(void) {", 1)[1].split(
+            "static UIWindow *PTWindow(void)", 1
+        )[0]
+        self.assertIn("PTIsTargetTikTokBuild()", installer)
+        self.assertIn('TTKProfileHomeViewController', installer)
+        self.assertIn('TikTokTweakProfileQuickControlsButton', installer)
+        self.assertIn("@selector(openSettings)", installer)
+        manager = source.split("- (void)openSettings {", 1)[1].split(
+            "- (void)openProfileMusicPicker {", 1
+        )[0]
+        self.assertIn('TTKProfileHomeViewController', manager)
+        self.assertNotIn("settingsPage", manager)
+        self.assertNotIn("isSettingsController", manager)
+        self.assertIn("UIModalPresentationPageSheet", manager)
+
+    def test_profile_circle_button_is_installed_once(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        installer = source.split("static void PTInstallProfileQuickControls(void) {", 1)[1].split(
+            "static UIWindow *PTWindow(void)", 1
+        )[0]
+        self.assertIn("objc_getAssociatedObject(header,&PTProfileQuickControlsKey)", installer)
+        self.assertRegex(installer, r"if\s*\(!button\)\s*\{")
+        self.assertIn("objc_setAssociatedObject(header,&PTProfileQuickControlsKey,button", installer)
+        self.assertIn("[header bringSubviewToFront:button]", installer)
+
+    def test_profile_circle_is_the_only_firetok_entry(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        tab = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        for forbidden in (
+            "PTFindProfileMenuControl",
+            "PTInstallProfileMenuLongPress",
+            "profileMenuLongPressed:",
+            "PTProfileMenuLongPressKey",
+            "isSettingsController:",
+            "containsSettingsLabel:",
+            "TikTokTweakFireTokTabTapped",
+            "openQuickControls",
+            "PTFireTokQuickControlsController",
+        ):
+            self.assertNotIn(forbidden, source)
+        for forbidden in ("PTFireTokTabButton", "TikTokTweakFireTokTabTapped"):
+            self.assertNotIn(forbidden, tab)
+        self.assertIn("TikTokTweakProfileQuickControlsButton", source)
+        self.assertIn("@selector(openSettings)", source)
+
+    def test_firetok_entry_cleanup_preserves_native_tabs_and_glass(self):
+        tab = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        self.assertIn("@interface PTGlassBackdropView", tab)
+        self.assertIn("static void PTApplyLiquidGlassTabBar(UIView *bar)", tab)
+        self.assertIn("static void PTRestoreLiquidGlassTabBar(UIView *bar)", tab)
+        self.assertIn("PTIsVerifiedFiveItemTabHost(bar)", tab)
+        self.assertIn("PTCollectNativeTabControls", tab)
+        self.assertIn("PTContainsNativeTabControl(subview,state.backdrop)", tab)
+        self.assertNotIn("PTFireTokTabButton", tab)
+        self.assertNotIn("TikTokTweakFireTokTabTapped", tab)
+
+    def test_profile_circle_opens_grouped_native_style_settings(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        manager = source.split("- (void)openSettings {", 1)[1].split(
+            "- (void)openProfileMusicPicker {", 1
+        )[0]
+        self.assertIn('TTKProfileHomeViewController', manager)
+        self.assertIn("UITableViewStyleInsetGrouped", manager)
+        self.assertIn("UIModalPresentationPageSheet", manager)
+        self.assertIn("PTProfileBackgroundSettingsController", manager)
+        settings = source.split("@implementation PTProfileBackgroundSettingsController", 1)[1].split(
+            "@end", 1
+        )[0]
+        self.assertIn("UISwitch", settings)
+        self.assertIn("titleForHeaderInSection", settings)
+        self.assertIn("cellForRowAtIndexPath", settings)
+
+    def test_firetok_settings_use_system_controls_and_preserve_actions(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        settings = source.split("@implementation PTProfileBackgroundSettingsController", 1)[1].split(
+            "@end", 1
+        )[0]
+        setup = settings.split("- (void)viewDidLoad {", 1)[1].split(
+            "- (UIView *)fireTokHeaderViewWithWidth:", 1
+        )[0]
+        self.assertNotIn("self.tableView.tintColor=PTFireAccentColor()", setup)
+        cells = settings.split("- (UITableViewCell *)tableView", 1)[1].split(
+            "- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:", 1
+        )[0]
+        for custom_style in (
+            "toggle.onTintColor=PTFireAccentColor()",
+            "minimumTrackTintColor=PTFireAccentColor()",
+            "cell.tintColor=PTFireAccentColor()",
+            "selectedBackgroundView",
+            "cell.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor",
+        ):
+            self.assertNotIn(custom_style, cells)
+        self.assertIn("UITableViewCellSelectionStyleDefault", cells)
+        self.assertIn("UIFontTextStyleBody", cells)
+        self.assertIn("adjustsFontForContentSizeCategory=YES", cells)
+        self.assertIn("numberOfLines=0", cells)
+        for action in (
+            "@selector(fypLayoutChanged:)",
+            "@selector(profileWallpaperOpacityChanged:)",
+            "@selector(wallpaperOpacityChanged:)",
+            "@selector(commentWallpaperOpacityChanged:)",
+            "@selector(gateChanged:)",
+        ):
+            self.assertIn(action, cells)
+        for preserved_action in (
+            "chooseProfileWallpaper",
+            "chooseInboxWallpaper",
+            "chooseCommentWallpaper",
+            "captureLayoutDiagnostics",
+            "exportLocalPreferences",
+        ):
+            self.assertIn(preserved_action, settings)
+
+    def test_firetok_settings_header_and_accessories_support_accessibility(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        settings = source.split("@implementation PTProfileBackgroundSettingsController", 1)[1].split(
+            "@end", 1
+        )[0]
+        header = settings.split("- (UIView *)fireTokHeaderViewWithWidth:", 1)[1].split(
+            "- (void)viewDidLayoutSubviews", 1
+        )[0]
+        self.assertIn("preferredFontForTextStyle:UIFontTextStyleTitle2", header)
+        self.assertIn("preferredFontForTextStyle:UIFontTextStyleFootnote", header)
+        self.assertIn("UIContentSizeCategoryDidChangeNotification", settings)
+        self.assertIn("boundingRectWithSize", header)
+        cells = settings.split("- (UITableViewCell *)tableView", 1)[1].split(
+            "- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:", 1
+        )[0]
+        self.assertGreaterEqual(cells.count("accessibilityLabel=cell.textLabel.text"), 5)
+        self.assertGreaterEqual(cells.count("accessibilityHint=cell.detailTextLabel.text"), 5)
+
+    def test_ineligible_glass_host_restores_native_tab_styling(self):
+        source = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        apply = source.split("static void PTApplyLiquidGlassTabBar(UIView *bar)", 1)[1].split(
+            "static void PTSetLiquidGlassTabBarFlowInView", 1
+        )[0]
+        self.assertIn("if (!PTIsVerifiedFiveItemTabHost(bar))", apply)
+        guard = apply.split("if (!PTIsVerifiedFiveItemTabHost(bar))", 1)[1].split("}", 1)[0]
+        self.assertIn("PTRestoreLiquidGlassTabBar(bar)", guard)
+        self.assertIn("if (!bar.window || bar.hidden || bar.alpha<.01)", apply)
+        self.assertIn("setWhiteFlowEnabled:NO", apply)
+
+    def test_documentation_describes_only_profile_circle_access_and_white_edge(self):
+        readme = (ROOT / "README.md").read_text().lower()
+        diagnostics = (ROOT / "docs/LOCAL_LAYOUT_DIAGNOSTICS.md").read_text().lower()
+        self.assertIn("circular profile button", readme)
+        self.assertNotIn("profile menu long press", readme)
+        self.assertNotIn("firetok tab button", readme)
+        self.assertIn("white flowing light", readme)
+        self.assertNotIn("rgb light flows", readme)
+        self.assertIn("profile circle", diagnostics)
+        self.assertNotIn("tiktoktweak settings", diagnostics)
+
+    def test_white_edge_flow_uses_single_white_capsule_perimeter_segment(self):
+        source = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        glass = source.split("@interface PTGlassBackdropView", 1)[1].split(
+            "@interface PTTabBarGlassState", 1
+        )[0]
+        for old_layer in ("ledRim", "ledChase", "rgbFlow", "rgbMask"):
+            self.assertNotIn(old_layer, glass)
+        self.assertIn("whiteContour", glass)
+        self.assertIn("whiteFlow", glass)
+        self.assertIn("lineDashPhase", glass)
+        self.assertIn("kCAMediaTimingFunctionLinear", glass)
+        self.assertIn("repeatCount=HUGE_VALF", glass)
+        self.assertIn("lineDashPattern", glass)
+        self.assertIn("self.clipsToBounds=YES", glass)
+        self.assertIn("self.userInteractionEnabled=NO", glass)
+        self.assertIn("self.accessibilityElementsHidden=YES", glass)
+
+    def test_white_edge_flow_recomputes_path_and_dash_for_bounds(self):
+        source = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        layout = source.split("- (void)layoutSubviews {", 1)[1].split("@end", 1)[0]
+        self.assertIn("whiteContour.path", layout)
+        self.assertIn("whiteFlow.path", layout)
+        self.assertIn("lineDashPattern", layout)
+        self.assertIn("perimeter", layout)
+
+    def test_reduce_motion_shows_contour_without_white_flow_animation(self):
+        source = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        glass = source.split("@interface PTGlassBackdropView", 1)[1].split(
+            "@interface PTTabBarGlassState", 1
+        )[0]
+        self.assertIn("UIAccessibilityIsReduceMotionEnabled()", glass)
+        self.assertIn("whiteContour", glass)
+        self.assertIn("removeAnimationForKey", glass)
+        tweak = (ROOT / "Tweak.xm").read_text()
+        self.assertIn("UIAccessibilityReduceMotionStatusDidChangeNotification", tweak)
+
+    def test_inactive_liquid_glass_bar_stops_flow_and_resumes_on_refresh(self):
+        source = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        self.assertIn("setWhiteFlowEnabled:NO", source)
+        self.assertIn("setWhiteFlowEnabled:YES", source)
+        self.assertIn("didMoveToWindow", source)
+        self.assertIn("!bar.window", source)
+        tweak = (ROOT / "Tweak.xm").read_text()
+        self.assertIn("UIApplicationWillResignActiveNotification", tweak)
+        self.assertIn("PTPauseLiquidGlassTabBarAnimations", tweak)
+
+    def test_create_led_is_absent_from_liquid_glass_apply_and_restore(self):
+        source = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        for removed in ("PTUpdateCreateLED", "createLED", "TikTokTweakCreateButtonLED"):
+            self.assertNotIn(removed, source)
+        self.assertIn("static void PTRestoreLiquidGlassTabBar(UIView *bar)", source)
+
+    def test_white_edge_preserves_transparency_restore_and_native_control_guards(self):
+        source = (ROOT / "PTLiquidGlassTabBar.h").read_text()
+        apply = source.split("static void PTApplyLiquidGlassTabBar(UIView *bar)", 1)[1].split(
+            "static void PTApplyLiquidGlassTabBarsForController", 1
+        )[0]
+        self.assertIn("PTIsTargetTikTokBuild()", apply)
+        self.assertIn("PTIsVerifiedFiveItemTabHost(bar)", apply)
+        self.assertIn("PTRestoreLiquidGlassTabBar(bar)", apply)
+        glass = source.split("@interface PTGlassBackdropView", 1)[1].split(
+            "@interface PTTabBarGlassState", 1
+        )[0]
+        self.assertIn("self.userInteractionEnabled=NO", glass)
+        self.assertIn("self.accessibilityElementsHidden=YES", glass)
+
 
 if __name__ == "__main__":
     unittest.main()

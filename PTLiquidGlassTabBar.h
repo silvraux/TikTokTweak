@@ -4,40 +4,13 @@
 
 @interface PTGlassBackdropView : UIView
 @property(nonatomic,strong) UIVisualEffectView *materialView;
-@property(nonatomic,strong) CAShapeLayer *ledRim;
-@property(nonatomic,strong) CAShapeLayer *ledChase;
-@property(nonatomic,strong) CAGradientLayer *rgbFlow;
-@property(nonatomic,strong) CAShapeLayer *rgbMask;
+@property(nonatomic,strong) CAShapeLayer *whiteContour;
+@property(nonatomic,strong) CAShapeLayer *whiteFlow;
 @property(nonatomic,assign) BOOL darkMaterial;
+@property(nonatomic,assign) BOOL whiteFlowRequested;
+@property(nonatomic,assign) CGRect edgeLayoutBounds;
+- (void)setWhiteFlowEnabled:(BOOL)enabled;
 - (void)updateDarkMaterial:(BOOL)dark;
-@end
-
-@interface PTFireTokTabButton : UIButton
-@end
-
-@implementation PTFireTokTabButton
-- (instancetype)initWithFrame:(CGRect)frame {
-    if ((self=[super initWithFrame:frame])) {
-        self.accessibilityIdentifier=@"TikTokTweakFireTokTabButton";
-        self.accessibilityLabel=@"FireTok local settings";
-        self.accessibilityTraits=UIAccessibilityTraitButton;
-        self.layer.cornerCurve=kCACornerCurveContinuous;
-        self.layer.cornerRadius=18;
-        self.layer.borderWidth=.7;
-        self.layer.borderColor=[UIColor colorWithRed:1 green:.55 blue:.70 alpha:.72].CGColor;
-        self.backgroundColor=[UIColor colorWithRed:.86 green:.02 blue:.25 alpha:.90];
-        [self setTitle:@"✦\nFireTok" forState:UIControlStateNormal];
-        self.titleLabel.numberOfLines=2;
-        self.titleLabel.textAlignment=NSTextAlignmentCenter;
-        self.titleLabel.font=[UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-        [self setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        [self addTarget:self action:@selector(pt_fireTokTapped:) forControlEvents:UIControlEventTouchUpInside];
-    }
-    return self;
-}
-- (void)pt_fireTokTapped:(__unused id)sender {
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"TikTokTweakFireTokTabTapped" object:nil];
-}
 @end
 
 @implementation PTGlassBackdropView
@@ -57,67 +30,22 @@
         _materialView.backgroundColor=UIColor.clearColor;
         _materialView.opaque=NO;
         [self addSubview:_materialView];
-        // Light-blue LED: soft rim glow plus a chased highlight flowing around the capsule.
-        _ledRim=[CAShapeLayer layer];
-        _ledRim.fillColor=UIColor.clearColor.CGColor;
-        _ledRim.strokeColor=[UIColor colorWithRed:.42 green:.84 blue:1 alpha:.40].CGColor;
-        _ledRim.lineWidth=1;
-        _ledRim.shadowColor=[UIColor colorWithRed:.36 green:.80 blue:1 alpha:1].CGColor;
-        _ledRim.shadowOpacity=.55;
-        _ledRim.shadowRadius=4;
-        _ledRim.shadowOffset=CGSizeZero;
-        [self.layer addSublayer:_ledRim];
-        _ledChase=[CAShapeLayer layer];
-        _ledChase.fillColor=UIColor.clearColor.CGColor;
-        _ledChase.strokeColor=[UIColor colorWithRed:.64 green:.93 blue:1 alpha:.95].CGColor;
-        _ledChase.lineWidth=1.6;
-        _ledChase.lineCap=kCALineCapRound;
-        _ledChase.lineDashPattern=@[@5,@16];
-        _ledChase.shadowColor=[UIColor colorWithRed:.50 green:.88 blue:1 alpha:1].CGColor;
-        _ledChase.shadowOpacity=.85;
-        _ledChase.shadowRadius=3.5;
-        _ledChase.shadowOffset=CGSizeZero;
-        CABasicAnimation *ledFlow=[CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
-        ledFlow.fromValue=@0;
-        ledFlow.toValue=@-21;
-        ledFlow.duration=1.3;
-        ledFlow.removedOnCompletion=NO;
-        ledFlow.repeatCount=HUGE_VALF;
-        ledFlow.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-        [_ledChase addAnimation:ledFlow forKey:@"TikTokTweakLEDFlow"];
-        [self.layer addSublayer:_ledChase];
-        // A conic gradient follows the capsule perimeter. The mask keeps the
-        // color movement on the rim instead of covering the native tab items.
-        _rgbFlow=[CAGradientLayer layer];
-        _rgbFlow.type=kCAGradientLayerConic;
-        _rgbFlow.startPoint=CGPointMake(.5,.5);
-        _rgbFlow.endPoint=CGPointMake(.5,0);
-        _rgbFlow.colors=@[
-            (id)[UIColor colorWithRed:1 green:.08 blue:.22 alpha:.95].CGColor,
-            (id)[UIColor colorWithRed:1 green:.72 blue:.05 alpha:.95].CGColor,
-            (id)[UIColor colorWithRed:.15 green:1 blue:.32 alpha:.95].CGColor,
-            (id)[UIColor colorWithRed:.05 green:.78 blue:1 alpha:.95].CGColor,
-            (id)[UIColor colorWithRed:.35 green:.18 blue:1 alpha:.95].CGColor,
-            (id)[UIColor colorWithRed:1 green:.08 blue:.72 alpha:.95].CGColor,
-            (id)[UIColor colorWithRed:1 green:.08 blue:.22 alpha:.95].CGColor
-        ];
-        _rgbFlow.locations=@[@0,@.17,@.34,@.51,@.68,@.84,@1];
-        _rgbFlow.opacity=.86;
-        _rgbMask=[CAShapeLayer layer];
-        _rgbMask.fillColor=UIColor.clearColor.CGColor;
-        _rgbMask.strokeColor=UIColor.whiteColor.CGColor;
-        _rgbMask.lineWidth=2.2;
-        _rgbMask.fillRule=kCAFillRuleEvenOdd;
-        _rgbFlow.mask=_rgbMask;
-        CABasicAnimation *rgbRotation=[CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-        rgbRotation.fromValue=@0;
-        rgbRotation.toValue=@(M_PI*2);
-        rgbRotation.duration=3.8;
-        rgbRotation.repeatCount=HUGE_VALF;
-        rgbRotation.removedOnCompletion=NO;
-        rgbRotation.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-        [_rgbFlow addAnimation:rgbRotation forKey:@"TikTokTweakRGBFlow"];
-        [self.layer addSublayer:_rgbFlow];
+        _whiteContour=[CAShapeLayer layer];
+        _whiteContour.fillColor=UIColor.clearColor.CGColor;
+        _whiteContour.strokeColor=[UIColor colorWithWhite:1 alpha:.20].CGColor;
+        _whiteContour.lineWidth=.9;
+        [self.layer addSublayer:_whiteContour];
+        _whiteFlow=[CAShapeLayer layer];
+        _whiteFlow.fillColor=UIColor.clearColor.CGColor;
+        _whiteFlow.strokeColor=[UIColor colorWithWhite:1 alpha:.78].CGColor;
+        _whiteFlow.lineWidth=1.5;
+        _whiteFlow.lineCap=kCALineCapRound;
+        _whiteFlow.shadowColor=UIColor.whiteColor.CGColor;
+        _whiteFlow.shadowOpacity=.42;
+        _whiteFlow.shadowRadius=2.5;
+        _whiteFlow.shadowOffset=CGSizeZero;
+        _whiteFlow.hidden=YES;
+        [self.layer addSublayer:_whiteFlow];
         [self updateDarkMaterial:YES];
     }
     return self;
@@ -134,22 +62,61 @@
     self.materialView.frame=self.bounds;
     CGFloat h=CGRectGetHeight(self.bounds);
     self.layer.cornerRadius=h*.5;
-    CGRect ledBounds=CGRectInset(self.bounds,1.2,1.2);
-    UIBezierPath *ledPath=[UIBezierPath bezierPathWithRoundedRect:ledBounds cornerRadius:MAX(0,CGRectGetHeight(ledBounds)*.5)];
-    self.ledRim.frame=self.bounds;
-    self.ledRim.path=ledPath.CGPath;
-    self.ledChase.frame=self.bounds;
-    self.ledChase.path=ledPath.CGPath;
-    self.rgbFlow.frame=self.bounds;
-    self.rgbMask.frame=self.bounds;
-    self.rgbMask.path=ledPath.CGPath;
+    if (CGRectEqualToRect(self.edgeLayoutBounds,self.bounds)) {
+        [self updateWhiteFlow];
+        return;
+    }
+    self.edgeLayoutBounds=self.bounds;
+    CGRect edgeBounds=CGRectInset(self.bounds,1.2,1.2);
+    UIBezierPath *edgePath=[UIBezierPath bezierPathWithRoundedRect:edgeBounds cornerRadius:MAX(0,CGRectGetHeight(edgeBounds)*.5)];
+    CGFloat width=CGRectGetWidth(edgeBounds), height=CGRectGetHeight(edgeBounds);
+    CGFloat radius=MIN(height*.5,width*.5);
+    CGFloat perimeter=2*(width+height-4*radius)+2*(CGFloat)M_PI*radius;
+    CGFloat segment=MIN(28,MAX(14,perimeter*.085));
+    CGFloat gap=MAX(1,perimeter-segment);
+    self.whiteContour.frame=self.bounds;
+    self.whiteContour.path=edgePath.CGPath;
+    self.whiteFlow.frame=self.bounds;
+    self.whiteFlow.path=edgePath.CGPath;
+    self.whiteFlow.lineDashPattern=@[@(segment),@(gap)];
+    [self.whiteFlow removeAnimationForKey:@"TikTokTweakWhiteEdgeFlow"];
+    [self updateWhiteFlow];
+}
+- (void)setWhiteFlowEnabled:(BOOL)enabled {
+    self.whiteFlowRequested=enabled;
+    [self updateWhiteFlow];
+}
+- (void)updateWhiteFlow {
+    BOOL shouldAnimate=self.whiteFlowRequested && self.window && !self.hidden && CGRectGetWidth(self.bounds)>0 && !UIAccessibilityIsReduceMotionEnabled();
+    if (!shouldAnimate) {
+        [self.whiteFlow removeAnimationForKey:@"TikTokTweakWhiteEdgeFlow"];
+        self.whiteFlow.hidden=YES;
+        return;
+    }
+    self.whiteFlow.hidden=NO;
+    if ([self.whiteFlow animationForKey:@"TikTokTweakWhiteEdgeFlow"]) return;
+    CGFloat segment=[self.whiteFlow.lineDashPattern.firstObject doubleValue];
+    NSNumber *gapValue=self.whiteFlow.lineDashPattern.count>1 ? self.whiteFlow.lineDashPattern[1] : @0;
+    CGFloat gap=gapValue.doubleValue;
+    CGFloat period=segment+gap;
+    if (period<=0) return;
+    CABasicAnimation *flow=[CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
+    flow.fromValue=@0;
+    flow.toValue=@(-period);
+    flow.duration=2.4;
+    flow.repeatCount=HUGE_VALF;
+    flow.removedOnCompletion=NO;
+    flow.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    [self.whiteFlow addAnimation:flow forKey:@"TikTokTweakWhiteEdgeFlow"];
+}
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [self updateWhiteFlow];
 }
 @end
 
 @interface PTTabBarGlassState : NSObject
 @property(nonatomic,strong) PTGlassBackdropView *backdrop;
-@property(nonatomic,strong) PTFireTokTabButton *fireTokButton;
-@property(nonatomic,strong) UIView *createLED;
 @property(nonatomic,weak) UIView *nativeBackground;
 @property(nonatomic,strong) UIColor *nativeBackgroundColor;
 @property(nonatomic,strong) UIVisualEffect *nativeEffect;
@@ -201,96 +168,11 @@ static BOOL PTContainsNativeTabControl(UIView *view, UIView *ignore) {
         if (PTContainsNativeTabControl(subview,ignore)) return YES;
     return NO;
 }
-static BOOL PTFireTokSlotIsFree(UIView *bar, CGRect candidate, UIView *ignore) {
-    NSMutableArray<UIView *> *controls=[NSMutableArray array];
-    PTCollectNativeTabControls(bar,controls,ignore);
-    for (UIView *control in controls) {
-        CGRect frame=[bar convertRect:control.bounds fromView:control];
-        if (CGRectIntersectsRect(CGRectInset(candidate,-3,-3),frame)) return NO;
-    }
-    return YES;
-}
-static void PTRemoveFireTokTabButton(UIView *bar) {
-    for (UIView *subview in [bar.subviews copy])
-        if ([subview.accessibilityIdentifier isEqualToString:@"TikTokTweakFireTokTabButton"]) [subview removeFromSuperview];
-}
-static UIView *PTFindCreateTabControl(UIView *bar, UIView *ignore) {
-    NSMutableArray<UIView *> *controls=[NSMutableArray array];
-    PTCollectNativeTabControls(bar,controls,ignore);
-    CGFloat targetX=CGRectGetMidX(bar.bounds);
-    UIView *best=nil;
-    CGFloat bestDistance=CGFLOAT_MAX;
-    CGFloat bestArea=0;
-    for (UIView *control in controls) {
-        CGRect frame=[bar convertRect:control.bounds fromView:control];
-        if (!isfinite(CGRectGetMidX(frame)) || CGRectIsEmpty(frame)) continue;
-        CGFloat distance=fabs(CGRectGetMidX(frame)-targetX);
-        CGFloat area=CGRectGetWidth(frame)*CGRectGetHeight(frame);
-        if (distance<bestDistance-1 || (fabs(distance-bestDistance)<=1 && area>bestArea)) {
-            best=control;
-            bestDistance=distance;
-            bestArea=area;
-        }
-    }
-    // TikTok's verified five-item layout places Create in the center slot.
-    // Refuse to guess if the closest native control is not near that slot.
-    return best && bestDistance<=MAX(28,CGRectGetWidth(bar.bounds)*.12) ? best : nil;
-}
-static void PTUpdateCreateLED(PTTabBarGlassState *state, UIView *bar) {
-    UIView *createControl=PTFindCreateTabControl(bar,state.backdrop);
-    if (!createControl) {
-        [state.createLED removeFromSuperview];
-        state.createLED=nil;
-        return;
-    }
-    CGRect controlFrame=[bar convertRect:createControl.bounds fromView:createControl];
-    CGFloat centerX=CGRectGetMidX(controlFrame);
-    CGFloat startY=CGRectGetMidY(controlFrame)-9;
-    if (!state.createLED) {
-        UIView *led=[[UIView alloc] initWithFrame:CGRectZero];
-        led.accessibilityIdentifier=@"TikTokTweakCreateButtonLED";
-        led.isAccessibilityElement=NO;
-        led.userInteractionEnabled=NO;
-        led.opaque=NO;
-        led.backgroundColor=[UIColor colorWithRed:.42 green:.82 blue:1 alpha:1];
-        led.layer.cornerRadius=2;
-        led.layer.shadowColor=[UIColor colorWithRed:.28 green:.72 blue:1 alpha:1].CGColor;
-        led.layer.shadowOpacity=.95;
-        led.layer.shadowRadius=5;
-        led.layer.shadowOffset=CGSizeZero;
-        CABasicAnimation *rise=[CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
-        rise.fromValue=@0;
-        rise.toValue=@-17;
-        rise.duration=1.05;
-        rise.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        CAKeyframeAnimation *fade=[CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        fade.values=@[@1,@.9,@0];
-        fade.keyTimes=@[@0,@.38,@1];
-        fade.duration=1.05;
-        fade.timingFunctions=@[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut],
-                               [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn]];
-        CAAnimationGroup *animation=[CAAnimationGroup animation];
-        animation.animations=@[rise,fade];
-        animation.duration=1.05;
-        animation.repeatCount=HUGE_VALF;
-        animation.removedOnCompletion=NO;
-        animation.fillMode=kCAFillModeBoth;
-        [led.layer addAnimation:animation forKey:@"TikTokTweakCreateLEDRise"];
-        state.createLED=led;
-    }
-    state.createLED.frame=CGRectMake(centerX-2,startY-2,4,4);
-    state.createLED.layer.zPosition=CGFLOAT_MAX;
-    if (state.createLED.superview!=bar) [bar addSubview:state.createLED];
-    else [bar bringSubviewToFront:state.createLED];
-}
 static void PTRestoreLiquidGlassTabBar(UIView *bar) {
     PTTabBarGlassState *state=objc_getAssociatedObject(bar,&PTTabBarGlassStateKey);
     if (!state || state.applying) return;
     state.applying=YES;
     [state.backdrop removeFromSuperview];
-    [state.fireTokButton removeFromSuperview];
-    [state.createLED removeFromSuperview];
-    PTRemoveFireTokTabButton((UITabBar *)bar);
     if (state.nativeBackground) {
         state.nativeBackground.backgroundColor=state.nativeBackgroundColor;
         if ([state.nativeBackground isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)state.nativeBackground).effect=state.nativeEffect;
@@ -321,12 +203,16 @@ static BOOL PTIsVerifiedFiveItemTabHost(UIView *bar) {
 }
 static void PTApplyLiquidGlassTabBar(UIView *bar) {
     if (!NSThread.isMainThread || !PTIsTargetTikTokBuild()) return;
-    if (!PTIsVerifiedFiveItemTabHost(bar) || !bar.window || bar.hidden || bar.alpha<.01) return;
+    PTTabBarGlassState *state=objc_getAssociatedObject(bar,&PTTabBarGlassStateKey);
+    if (!PTIsVerifiedFiveItemTabHost(bar)) { PTRestoreLiquidGlassTabBar(bar); return; }
+    if (!bar.window || bar.hidden || bar.alpha<.01) {
+        [state.backdrop setWhiteFlowEnabled:NO];
+        return;
+    }
     if (UIAccessibilityIsReduceTransparencyEnabled()) { PTRestoreLiquidGlassTabBar(bar); return; }
     CGFloat width=CGRectGetWidth(bar.bounds), height=CGRectGetHeight(bar.bounds);
     CGFloat activeHeight=height-MAX(0,bar.safeAreaInsets.bottom);
     if (!isfinite(width) || !isfinite(activeHeight) || width<240 || activeHeight<44) { PTRestoreLiquidGlassTabBar(bar); return; }
-    PTTabBarGlassState *state=objc_getAssociatedObject(bar,&PTTabBarGlassStateKey);
     if (!state) {
         state=[PTTabBarGlassState new];
         state.backdrop=[PTGlassBackdropView new];
@@ -370,19 +256,28 @@ static void PTApplyLiquidGlassTabBar(UIView *bar) {
     for (UIView *subview in [bar.subviews copy]) {
         if (subview!=state.backdrop && [subview.accessibilityIdentifier isEqualToString:@"TikTokTweakLiquidGlassTabBar"]) [subview removeFromSuperview];
     }
-    PTRemoveFireTokTabButton(bar);
-    CGFloat buttonSize=58;
-    CGRect fireTokFrame=CGRectMake(width-buttonSize-10,(activeHeight-buttonSize)*.5,buttonSize,buttonSize);
-    if ([bar isKindOfClass:UITabBar.class] && PTFireTokSlotIsFree(bar,fireTokFrame,state.backdrop)) {
-        state.fireTokButton=[PTFireTokTabButton new];
-        state.fireTokButton.frame=fireTokFrame;
-        [bar addSubview:state.fireTokButton];
-    } else {
-        state.fireTokButton=nil;
-    }
-    PTUpdateCreateLED(state,bar);
     [state.backdrop setNeedsLayout];
+    [state.backdrop layoutIfNeeded];
+    [state.backdrop setWhiteFlowEnabled:YES];
     state.applying=NO;
+}
+
+static void PTSetLiquidGlassTabBarFlowInView(UIView *view, BOOL enabled) {
+    if (!view) return;
+    if ([view isKindOfClass:PTGlassBackdropView.class])
+        [(PTGlassBackdropView *)view setWhiteFlowEnabled:enabled];
+    for (UIView *subview in view.subviews) PTSetLiquidGlassTabBarFlowInView(subview,enabled);
+}
+static void PTPauseLiquidGlassTabBarAnimations(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(),^{ PTPauseLiquidGlassTabBarAnimations(); });
+        return;
+    }
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows)
+            PTSetLiquidGlassTabBarFlowInView(window,NO);
+    }
 }
 
 static void PTApplyLiquidGlassTabBarsForController(UIViewController *controller, NSHashTable *visited) {
