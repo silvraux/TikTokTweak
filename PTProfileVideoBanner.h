@@ -216,8 +216,8 @@ static void PTResolveProfileVideoBanner(UIViewController *controller, UIView *ho
     PTBannerResolveInflight=[PTBannerResolveInflight setByAddingObject:username];
     NSURL *metaURL=PTBannerURL(username,nil);
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:metaURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
-    NSURLSessionTask *task=[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSError *error){
-        dispatch_async(dispatch_get_main_queue(),^{ PTBannerResolveInflight=[PTBannerResolveInflight setByRemovingObject:username]; });
+    NSURLSessionTask *task=[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+        dispatch_async(dispatch_get_main_queue(),^{ NSMutableSet *inflight=[PTBannerResolveInflight mutableCopy]; [inflight removeObject:username]; PTBannerResolveInflight=[inflight copy]; });
         if (error || !data.length) return;
         NSDictionary *meta=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if (![meta isKindOfClass:NSDictionary.class]) return;
@@ -232,7 +232,7 @@ static void PTResolveProfileVideoBanner(UIViewController *controller, UIView *ho
             if (!downloadError && location) {
                 [NSFileManager.defaultManager createDirectoryAtPath:PTBannerCacheDirectory() withIntermediateDirectories:YES attributes:nil error:nil];
                 [NSFileManager.defaultManager removeItemAtPath:dest error:nil];
-                if (![NSFileManager.defaultManager copyItemAtURL:location toPath:dest error:nil]) return;
+                if (![NSFileManager.defaultManager copyItemAtURL:location toURL:[NSURL fileURLWithPath:dest] error:nil]) return;
                 dispatch_async(dispatch_get_main_queue(),^{ PTBannerResolvedUpdatedAt[username]=updatedAt; PTRefreshProfileVideoBanner(controller); });
             } else if (cachedIsCurrent) {
                 dispatch_async(dispatch_get_main_queue(),^{ PTRefreshProfileVideoBanner(controller); });
