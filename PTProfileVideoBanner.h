@@ -126,11 +126,6 @@ static NSString *PTProfileVideoBannerUsernameForHeader(UIView *header) {
     id text=((id(*)(id,SEL))objc_msgSend)(label,sel_registerName("text"));
     return [text isKindOfClass:NSString.class] ? PTBannerNormalizeUsername(text) : nil;
 }
-static void PTPauseProfileVideoBanner(UIViewController *controller) {
-    if (!controller) return;
-    AVPlayer *player=objc_getAssociatedObject(controller,&PTProfileVideoBannerPlayerKey);
-    [player pause];
-}
 static void PTDetachProfileVideoBanner(UIViewController *controller) {
     if (!controller) return;
     id observer=objc_getAssociatedObject(controller,&PTProfileVideoBannerLoopObserverKey);
