@@ -510,6 +510,63 @@ static NSHashTable<UIViewController *> *PTProfileWallpaperControllers;
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_profile_video_banner_is_guarded_noninteractive_and_not_a_feed_post(self):
+        banner = (ROOT / "PTProfileVideoBanner.h").read_text()
+        source = (ROOT / "Tweak.xm").read_text()
+        # Exact-build gated, muted looping AVPlayer in header host, noninteractive.
+        self.assertIn("PTIsTargetTikTokBuild()", banner)
+        self.assertIn("PTProfileHeaderHostView(controller)", banner)
+        self.assertIn("AVPlayerLayer", banner)
+        self.assertIn("AVPlayerItemDidPlayToEndTimeNotification", banner)
+        self.assertIn("player.volume=0", banner)
+        self.assertIn("userInteractionEnabled=NO", banner)
+        self.assertIn("accessibilityElementsHidden=YES", banner)
+        self.assertIn("UIAccessibilityIsReduceMotionEnabled()", banner)
+        # No TikTok publishing/feed APIs anywhere in the feature.
+        for forbidden in ("publish", "FeedPost", "uploadVideo", "TTKUpload", "postVideo"):
+            self.assertNotIn(forbidden, banner)
+            self.assertNotIn(forbidden, source.split("PTProfile Video Banner")[1].split("PTProfileMusicPickerController")[0] if "PTProfile Video Banner" in source else "")
+        # Wired into profile appear/layout + settings.
+        self.assertIn("PTApplyProfileVideoBanner((UIViewController *)self)", source)
+        self.assertIn('@"Profile Video Banner"', source)
+        self.assertIn("chooseProfileVideoBanner", source)
+        self.assertIn("PTBannerUploadLocalVideo", source)
+        self.assertIn('#import "PTProfileVideoBanner.h"', source)
+        # Server exists with token auth + limits.
+        server = (ROOT / "server" / "server.py").read_text()
+        self.assertIn("X-FireTok-Token", server)
+        self.assertIn("BANNER_TOKENS", server)
+        self.assertIn("MAX_BYTES", server)
+        self.assertIn("/v1/banners/", server)
+
+    def test_profile_video_banner_native_tiktok_mode_with_fallback(self):
+        banner = (ROOT / "PTProfileVideoBanner.h").read_text()
+        source = (ROOT / "Tweak.xm").read_text()
+        # TikTok-native (preferred) mode: gates forced, <=6s silent MP4 export,
+        # saved to Photos for TikTok's own picker, native editor discovery.
+        self.assertIn("PTProfileVideoBannerNativeMaxSeconds = 6.0", banner)
+        self.assertIn("PTBannerExportNativeClip", banner)
+        self.assertIn("CMTimeMakeWithSeconds(PTProfileVideoBannerNativeMaxSeconds,600)", banner)
+        self.assertIn("AVFileTypeMPEG4", banner)
+        self.assertIn("creationRequestForAssetFromVideoAtFileURL", banner)
+        self.assertIn("PTBannerOpenNativeProfileBackground", banner)
+        self.assertIn("PTProfileVideoBannerNativeEnabled", banner)
+        self.assertIn("PTProfileVideoBannerNativeReady", banner)
+        # Settings: TikTok-servers toggle forces the existing native gates on,
+        # and the save flow prepares the native clip before any fallback.
+        self.assertIn('@"Use TikTok Servers for Banner"', source)
+        self.assertIn("profileVideoBannerNativeChanged", source)
+        self.assertIn("PTInstallProfileBackgroundGateHooks(); PTSetGateEnabled(YES)", source.replace("\n                ", " ").replace("\n    ", " ") if False else source)
+        self.assertIn("PTBannerExportNativeClip(dest", source)
+        self.assertIn("PTBannerOpenNativeProfileBackground(presenter", source)
+        self.assertIn("section==0 ? 11", source)
+        # Removing a banner also removes the prepared TikTok-native clip.
+        self.assertIn("PTProfileVideoBannerNativeClipFilename", source)
+        # README documents the TikTok-server path and its limits honestly.
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("TikTok's own", readme)
+        self.assertIn("everyone", readme.lower())
+
     def test_documentation_describes_only_profile_circle_access_and_white_edge(self):
         readme = (ROOT / "README.md").read_text().lower()
         diagnostics = (ROOT / "docs/LOCAL_LAYOUT_DIAGNOSTICS.md").read_text().lower()

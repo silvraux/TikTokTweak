@@ -30,7 +30,18 @@ The screen uses a UIKit inset-grouped settings list with standard switches, sect
 
 The same settings screen includes a switch for TikTok's local `ABTestCodeGen -profileBgInAllowList` and `-profileEnableBg` UI gates. The switch is off by default.
 
-TikTokTweak installs the wrappers only for bundle `com.zhiliaoapp.musically`, version `47.6.0`, build `476038`, and methods with the expected return types and Objective C signatures. TikTok's server still controls account eligibility and whether a save is accepted. The tweak does not include a local video profile background uploader.
+TikTokTweak installs the wrappers only for bundle `com.zhiliaoapp.musically`, version `47.6.0`, build `476038`, and methods with the expected return types and Objective C signatures. TikTok's server still controls account eligibility and whether a save is accepted.
+
+## Profile Video Banner
+
+FireTok settings → **Profile Video Banner** lets you pick a local video (Photos or Files) or paste a direct MP4/MOV URL, and set it as a looping, muted banner in your profile header. Limits: MP4/MOV, ≤25 MB, ≤30 s. **No TikTok feed post is created.**
+
+Two delivery modes:
+
+1. **TikTok's own servers (preferred, on by default — "Use TikTok Servers for Banner").** FireTok forces TikTok's native profile-background gates (`ABTestCodeGen -profileBgInAllowList` / `-profileEnableBg`) on, trims your clip to TikTok's ≤6-second silent looping format (H.264 MP4, saved into Photos), and opens TikTok's own Edit-profile → Background editor. When you save there, **TikTok's servers store and serve the banner, so everyone on TikTok — including stock-TikTok users — can see it**, with no feed post. TikTok still controls whether your account is eligible and whether a save is accepted; if TikTok rejects it, nobody sees it via this path. The exact native editor class on 47.6.0/476038 is not confirmed yet, so the opener is best-effort discovery: if it can't be found, the prepared ≤6 s clip is in Photos for you to pick manually in Edit profile → Background.
+2. **FireTok fallback server.** If the TikTok-native path is off, unavailable, or rejected, the tweak uploads to our own stdlib backend in `server/` (`PUT /v1/banners/<username>`, token-protected via `BANNER_TOKENS`), and anyone running the tweak who views your profile fetches and caches it, playing it muted with aspect-fill inside the verified profile header host. Reduce Motion shows the poster frame instead; playback pauses offscreen and on background. This fallback is tweak-users-only.
+
+Setup (fallback): run `BANNER_TOKENS='{"your_username":"your-secret"}' python3 server/server.py`, then in FireTok settings open **Banner Server & Token** and enter the server URL + token. Full plan: `docs/superpowers/plans/2026-12-19-profile-video-banner.md`. Device runtime is unverified: test on TikTok 47.6.0 (476038) with one account setting a TikTok-native banner and a second, stock-TikTok account confirming everyone-visible playback; also confirm the fallback on a second tweak user.
 
 ## Limitations and testing
 

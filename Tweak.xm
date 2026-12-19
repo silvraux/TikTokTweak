@@ -121,9 +121,31 @@ static void PTApplyInboxWallpaper(UIViewController *controller);
 static void PTApplyProfileWallpaper(UIViewController *controller);
 static void PTApplyProfileHeaderLayout(UIViewController *controller);
 static void PTApplyProfileMusicToHeader(UIViewController *controller);
+static void PTApplyProfileVideoBanner(UIViewController *controller);
+static void PTDeactivateProfileVideoBanners(void);
+static BOOL PTProfileVideoBannerConfigured(void);
+static BOOL PTProfileVideoBannerLocalReady(void);
+static BOOL PTProfileVideoBannerLocalEnabled(void);
+static void PTSetProfileVideoBannerLocalEnabled(BOOL enabled);
+static NSString *PTProfileVideoBannerPosterPath(void);
+static NSString *PTProfileVideoBannerPath(void);
+static NSString *PTBannerNormalizeUsername(NSString *raw);
+static void PTBannerUploadLocalVideo(NSString *username, void (^completion)(BOOL,NSError *));
+static void PTBannerUploadPoster(NSString *username);
+static void PTBannerDeleteRemote(NSString *username, void (^completion)(BOOL));
+static BOOL PTBannerValidateVideoFile(NSURL *url, NSError **error);
+static NSString *PTBannerDocumentsPath(NSString *filename);
+static void PTBannerGeneratePoster(NSURL *videoURL, NSString *posterPath, void (^completion)(BOOL));
+static BOOL PTProfileVideoBannerNativeEnabled(void);
+static void PTSetProfileVideoBannerNativeEnabled(BOOL enabled);
+static BOOL PTProfileVideoBannerNativeReady(void);
+static void PTBannerExportNativeClip(NSURL *sourceURL, void (^completion)(NSURL *, NSError *));
+static BOOL PTBannerOpenNativeProfileBackground(UIViewController *presenter, void (^completion)(BOOL, NSString *));
 static void PTProfileMusicButtonTapped(UIView *button);
 static void PTApplyFYPLayout(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
+static UIView *PTFindProfileViewOfClass(UIView *view, NSString *className);
+static BOOL PTIsProfileHeaderController(UIViewController *controller);
 
 // Forward declarations for classes used before definition
 @interface PTManager : NSObject
@@ -261,6 +283,9 @@ static Method PTDirectMethod(Class cls, SEL selector) {
 #import "PTLiquidGlassTabBar.h"
 #import "PTLayoutDiagnostics.h"
 #import "PTCommentWallpaper.h"
+// PTProfileVideoBanner.h is included later (just before the settings
+// controller) because it reuses PTProfileHeaderHostView /
+// PTFindProfileViewOfClass / PTIsProfileHeaderController defined below.
 
 static void PTInstallProfileBackgroundGateHooks(void) {
     if (!PTIsTargetTikTokBuild()) return;
@@ -915,17 +940,20 @@ static void PTProfileWallpaperViewDidAppearHook(id self, SEL _cmd, BOOL animated
     PTApplyProfileWallpaper((UIViewController *)self);
     PTApplyProfileHeaderLayout((UIViewController *)self);
     PTApplyProfileMusicToHeader((UIViewController *)self);
+    PTApplyProfileVideoBanner((UIViewController *)self);
     PTApplyFYPLayout((UIViewController *)self);
 }
 static void PTProfileWallpaperViewDidDisappearHook(id self, SEL _cmd, BOOL animated) {
     if (PTOriginalProfileWallpaperViewDidDisappear) ((void(*)(id,SEL,BOOL))PTOriginalProfileWallpaperViewDidDisappear)(self,_cmd,animated);
     PTDeactivateWallpaperForController((UIViewController *)self,YES);
+    PTDeactivateProfileVideoBanners();
 }
 static void PTProfileWallpaperViewDidLayoutSubviewsHook(id self, SEL _cmd) {
     if (PTOriginalProfileWallpaperViewDidLayoutSubviews) ((void(*)(id,SEL))PTOriginalProfileWallpaperViewDidLayoutSubviews)(self,_cmd);
     PTApplyProfileWallpaper((UIViewController *)self);
     PTApplyProfileHeaderLayout((UIViewController *)self);
     PTApplyProfileMusicToHeader((UIViewController *)self);
+    PTApplyProfileVideoBanner((UIViewController *)self);
     PTApplyFYPLayout((UIViewController *)self);
 }
 static void PTProfileHeaderOwnerViewDidLayoutSubviewsHook(id self, SEL _cmd) {
@@ -1035,6 +1063,7 @@ static void PTRefreshInboxWallpaperViews(void) {
             PTApplyProfileWallpaper(controller);
             PTApplyProfileHeaderLayout(controller);
             PTApplyProfileMusicToHeader(controller);
+            PTApplyProfileVideoBanner(controller);
         }
     });
 }
@@ -1097,6 +1126,12 @@ static void PTInstallLiquidGlassTabBarHook(void) {
 - (UIView *)fireTokHeaderViewWithWidth:(CGFloat)width;
 - (void)chooseProfileMusic;
 - (void)removeProfileMusic;
+- (void)chooseProfileVideoBanner;
+- (void)editBannerServerSettings;
+- (void)removeProfileVideoBanner;
+- (void)profileVideoBannerEnabledChanged:(UISwitch *)sender;
+- (void)profileVideoBannerNativeChanged:(UISwitch *)sender;
+- (void)saveProfileVideoBannerFromURL:(NSURL *)sourceURL;
 @end
 
 @interface PTProfileMusicPickerController : UITableViewController <UIDocumentPickerDelegate>
@@ -1175,16 +1210,16 @@ static UIColor *PTFireAccentColor(void) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==0 ? 7 : (section==1 ? 3 : (section==2 ? 4 : (section==3 ? 4 : 3)));
+    return section==0 ? 11 : (section==1 ? 3 : (section==2 ? 4 : (section==3 ? 4 : 3)));
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[@"Appearance", @"Inbox", @"Diagnostics", @"About", @"Comments"][section];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==0) return @"FYP and profile options apply on this device only; TikTok's native controls stay interactive.";
+    if (section==0) return @"Video banners can go through TikTok's own profile-background servers (everyone sees it if TikTok accepts your account) with our server as fallback for FireTok users.";
     if (section==1) return @"The Inbox image is drawn behind TikTok's own Inbox content and never leaves this device.";
     if (section==2) return @"Captures are saved locally and are never uploaded automatically.";
-    if (section==3) return @"FireTok 1.0.8 • TikTok 47.6.0 (476038) • local only";
+    if (section==3) return @"FireTok 1.1.0 • TikTok 47.6.0 (476038) • banner sync optional";
     return @"Local image shown only behind an eligible comment panel. TikTok's buttons, text and scrolling remain native.";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -1219,6 +1254,21 @@ static UIColor *PTFireAccentColor(void) {
         } else if (indexPath.row==5) {
             NSString *musicTitle=PTProfileMusicEnabled() ? (PTProfileMusicInfo()[@"title"] ?: @"TikTok Music") : nil;
             cell.textLabel.text=@"Profile Music"; cell.detailTextLabel.text=musicTitle ? [NSString stringWithFormat:@"%@ · tap to change",musicTitle] : @"Not set · tap to choose"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        } else if (indexPath.row==6) {
+            NSString *state=PTProfileVideoBannerNativeReady() ? @"TikTok clip ready · tap for TikTok-server banner" : (PTProfileVideoBannerLocalReady() ? @"On (FireTok fallback) · tap to use TikTok's servers" : @"Not set · tap to choose a video");
+            cell.textLabel.text=@"Profile Video Banner"; cell.detailTextLabel.text=state; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        } else if (indexPath.row==7) {
+            cell.textLabel.text=@"Use TikTok Servers for Banner"; cell.detailTextLabel.text=@"Send banner via TikTok's native profile background (everyone sees it if TikTok accepts)";
+            UISwitch *toggle=[UISwitch new]; toggle.on=PTProfileVideoBannerNativeEnabled(); toggle.accessibilityLabel=cell.textLabel.text; toggle.accessibilityHint=cell.detailTextLabel.text;
+            [toggle addTarget:self action:@selector(profileVideoBannerNativeChanged:) forControlEvents:UIControlEventValueChanged]; cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
+        } else if (indexPath.row==10) {
+            cell.textLabel.text=@"Show Video Banner"; cell.detailTextLabel.text=@"Play fallback banners on profiles you view (FireTok users only)";
+            UISwitch *toggle=[UISwitch new]; toggle.on=PTProfileVideoBannerLocalEnabled(); toggle.accessibilityLabel=cell.textLabel.text; toggle.accessibilityHint=cell.detailTextLabel.text;
+            [toggle addTarget:self action:@selector(profileVideoBannerEnabledChanged:) forControlEvents:UIControlEventValueChanged]; cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
+        } else if (indexPath.row==8) {
+            cell.textLabel.text=@"Remove Video Banner"; cell.detailTextLabel.text=PTProfileVideoBannerLocalReady() ? @"Delete local and server banner" : @"No banner is currently set"; destructive=PTProfileVideoBannerLocalReady();
+        } else if (indexPath.row==9) {
+            cell.textLabel.text=@"Banner Server & Token"; cell.detailTextLabel.text=PTProfileVideoBannerConfigured() ? @"Tap to change server URL / upload token" : @"Tap to set your banner server URL + token"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         } else {
             cell.textLabel.text=@"Appearance behavior"; cell.detailTextLabel.text=@"Use TikTok's current appearance; no global display mode is forced"; cell.selectionStyle=UITableViewCellSelectionStyleNone;
         }
@@ -1256,6 +1306,9 @@ static UIColor *PTFireAccentColor(void) {
     else if (indexPath.section==0 && indexPath.row==2) [self chooseProfileWallpaper];
     else if (indexPath.section==0 && indexPath.row==4 && PTProfileWallpaperEnabled()) [self removeProfileWallpaper];
     else if (indexPath.section==0 && indexPath.row==5) [self chooseProfileMusic];
+    else if (indexPath.section==0 && indexPath.row==6) [self chooseProfileVideoBanner];
+    else if (indexPath.section==0 && indexPath.row==8 && PTProfileVideoBannerLocalReady()) [self removeProfileVideoBanner];
+    else if (indexPath.section==0 && indexPath.row==9) [self editBannerServerSettings];
     else if (indexPath.section==1 && indexPath.row==0) [self chooseInboxWallpaper];
     else if (indexPath.section==1 && indexPath.row==2 && PTInboxWallpaperEnabled()) [self removeInboxWallpaper];
     else if (indexPath.section==2 && indexPath.row==0) [self viewLayoutDiagnostics];
@@ -1325,7 +1378,7 @@ static UIColor *PTFireAccentColor(void) {
 - (void)chooseInboxWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
 - (void)chooseProfileWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
 - (void)chooseCommentWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@2,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
-- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results { [picker dismissViewControllerAnimated:YES completion:nil]; NSItemProvider *provider=results.firstObject.itemProvider; if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return; __weak typeof(self) weakSelf=self; [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error){ dispatch_async(dispatch_get_main_queue(),^{ if (!image || error) return; NSData *data=UIImageJPEGRepresentation(image,.90); NSInteger target=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; NSString *path=target==2 ? PTCommentWallpaperPath() : (target==1 ? PTProfileWallpaperPath() : PTInboxWallpaperPath()); NSError *writeError=nil; if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } if (target!=2) PTInvalidateWallpaperRequests(target==1); [weakSelf.tableView reloadData]; if (target==2) PTRefreshCommentWallpaperViews(); else PTRefreshInboxWallpaperViews(); }); }]; }
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results { [picker dismissViewControllerAnimated:YES completion:nil]; NSInteger bannerTarget=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; if (bannerTarget==3) { NSItemProvider *videoProvider=results.firstObject.itemProvider; if (!videoProvider || ![videoProvider hasItemConformingToTypeIdentifier:UTTypeMovie.identifier]) return; __weak typeof(self) weakSelf=self; [videoProvider loadFileRepresentationForTypeIdentifier:UTTypeMovie.identifier completionHandler:^(NSURL *tempURL,NSError *loadError){ dispatch_async(dispatch_get_main_queue(),^{ if (loadError || !tempURL) return; NSError *validationError=nil; if (!PTBannerValidateVideoFile(tempURL,&validationError)) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Video not accepted" message:validationError.localizedDescription ?: @"That clip is too large (max 25 MB / 30 s)." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } [weakSelf saveProfileVideoBannerFromURL:tempURL]; }); }]; return; } NSItemProvider *provider=results.firstObject.itemProvider; if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return; __weak typeof(self) weakSelf=self; [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error){ dispatch_async(dispatch_get_main_queue(),^{ if (!image || error) return; NSData *data=UIImageJPEGRepresentation(image,.90); NSInteger target=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; NSString *path=target==2 ? PTCommentWallpaperPath() : (target==1 ? PTProfileWallpaperPath() : PTInboxWallpaperPath()); NSError *writeError=nil; if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } if (target!=2) PTInvalidateWallpaperRequests(target==1); [weakSelf.tableView reloadData]; if (target==2) PTRefreshCommentWallpaperViews(); else PTRefreshInboxWallpaperViews(); }); }]; }
 - (void)removeInboxWallpaper { NSString *path=PTInboxWallpaperPath(); if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil]; [self.tableView reloadData]; PTRefreshInboxWallpaperViews(); }
 - (void)removeProfileWallpaper { NSString *path=PTProfileWallpaperPath(); if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil]; [self.tableView reloadData]; PTRefreshInboxWallpaperViews(); }
 - (void)wallpaperOpacityChanged:(UISlider *)sender { [NSUserDefaults.standardUserDefaults setDouble:sender.value forKey:PTInboxWallpaperOpacityKey]; PTRefreshInboxWallpaperViews(); }
@@ -1357,6 +1410,187 @@ static UIColor *PTFireAccentColor(void) {
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)profileVideoBannerNativeChanged:(UISwitch *)sender {
+    PTSetProfileVideoBannerNativeEnabled(sender.on);
+    // TikTok-native mode needs TikTok's own UI gates forced on.
+    if (sender.on) { PTInstallProfileBackgroundGateHooks(); PTSetGateEnabled(YES); }
+    [self.tableView reloadData];
+}
+- (void)profileVideoBannerEnabledChanged:(UISwitch *)sender {
+    PTSetProfileVideoBannerLocalEnabled(sender.on);
+    [self.tableView reloadData];
+    PTRefreshInboxWallpaperViews();
+}
+- (void)chooseProfileVideoBanner {
+    if (!PTIsTargetTikTokBuild()) return;
+    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:@"Profile Video Banner"
+        message:@"Pick a clip (MP4/MOV, max 25 MB / 30 s). With TikTok Servers on, FireTok trims it to TikTok's 6-second native banner and opens TikTok's own background editor — TikTok's servers then show it to everyone if accepted. Our server remains the fallback. No feed post is created."
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf=self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Choose from Photos" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+        if (!PTIsTargetTikTokBuild()) return;
+        PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init];
+        configuration.filter=[PHPickerFilter videosFilter];
+        configuration.selectionLimit=1;
+        PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];
+        picker.delegate=weakSelf;
+        objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@3,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [weakSelf presentViewController:picker animated:YES completion:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Paste Video URL" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+        UIAlertController *prompt=[UIAlertController alertControllerWithTitle:@"Video URL" message:@"Direct MP4/MOV link (downloaded on this device, then uploaded to your banner server)." preferredStyle:UIAlertControllerStyleAlert];
+        [prompt addTextFieldWithConfigurationHandler:^(UITextField *field){ field.placeholder=@"https://…/clip.mp4"; field.keyboardType=UIKeyboardTypeURL; field.autocapitalizationType=UITextAutocapitalizationTypeNone; field.autocorrectionType=UITextAutocorrectionTypeNo; }];
+        [prompt addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [prompt addAction:[UIAlertAction actionWithTitle:@"Download" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *downloadAction){
+            NSString *raw=[prompt.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            NSURL *remote=[NSURL URLWithString:raw];
+            if (!remote || !(remote.scheme.length)) {
+                UIAlertController *bad=[UIAlertController alertControllerWithTitle:@"Invalid URL" message:@"Paste a full https:// link ending in .mp4 or .mov." preferredStyle:UIAlertControllerStyleAlert];
+                [bad addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [weakSelf presentViewController:bad animated:YES completion:nil];
+                return;
+            }
+            NSURLSessionTask *task=[[NSURLSession sharedSession] downloadTaskWithURL:remote completionHandler:^(NSURL *location,NSError *error){
+                dispatch_async(dispatch_get_main_queue(),^{
+                    if (error || !location) {
+                        UIAlertController *fail=[UIAlertController alertControllerWithTitle:@"Couldn't download video" message:error.localizedDescription ?: @"The download failed." preferredStyle:UIAlertControllerStyleAlert];
+                        [fail addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                        [weakSelf presentViewController:fail animated:YES completion:nil];
+                        return;
+                    }
+                    NSError *validationError=nil;
+                    if (!PTBannerValidateVideoFile(location,&validationError)) {
+                        UIAlertController *fail=[UIAlertController alertControllerWithTitle:@"Video not accepted" message:validationError.localizedDescription ?: @"That clip is too large." preferredStyle:UIAlertControllerStyleAlert];
+                        [fail addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                        [weakSelf presentViewController:fail animated:YES completion:nil];
+                        return;
+                    }
+                    [weakSelf saveProfileVideoBannerFromURL:location];
+                });
+            }];
+            [task resume];
+        }]];
+        [weakSelf presentViewController:prompt animated:YES completion:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+- (void)saveProfileVideoBannerFromURL:(NSURL *)sourceURL {
+    NSString *ext=sourceURL.pathExtension.lowercaseString;
+    NSString *filename=[ext isEqualToString:@"mov"] ? @"pt_profile_banner.mov" : PTProfileVideoBannerFilename;
+    NSURL *directory=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *dest=directory ? [directory URLByAppendingPathComponent:filename] : nil;
+    NSError *copyError=nil;
+    if (!dest || !([NSFileManager.defaultManager removeItemAtURL:dest error:nil] || ![NSFileManager.defaultManager fileExistsAtPath:dest.path]) || ![NSFileManager.defaultManager copyItemAtURL:sourceURL toURL:dest error:&copyError]) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save banner" message:copyError.localizedDescription ?: @"The video could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    __weak typeof(self) weakSelf=self;
+    // Prepare both paths from the same pick: TikTok-native <=6s clip (preferred)
+    // and the FireTok fallback banner.
+    PTBannerExportNativeClip(dest,^(__unused NSURL *nativeURL,NSError *nativeError){
+        PTBannerGeneratePoster(dest,PTProfileVideoBannerPosterPath(),^(__unused BOOL posterOK){
+            BOOL nativeRequested=PTProfileVideoBannerNativeEnabled();
+            if (nativeRequested) {
+                PTInstallProfileBackgroundGateHooks();
+                PTSetGateEnabled(YES);
+            }
+            NSString *username=PTBannerNormalizeUsername([NSUserDefaults.standardUserDefaults stringForKey:PTProfileVideoBannerUsernameKey]);
+            username=username.length ? username : PTProfileVideoBannerUsernameForHeader(PTProfileHeaderHostView(PTTop()));
+            if (username.length) [NSUserDefaults.standardUserDefaults setObject:username forKey:PTProfileVideoBannerUsernameKey];
+            void (^fallback)(void)=^{
+                if (!username.length) {
+                    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Saved locally" message:@"Saved on this device. Open your profile once so FireTok can read your @username, then tap the banner again to upload the fallback for other FireTok users." preferredStyle:UIAlertControllerStyleAlert];
+                    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                    [weakSelf presentViewController:alert animated:YES completion:nil];
+                    [weakSelf.tableView reloadData];
+                    PTRefreshInboxWallpaperViews();
+                    return;
+                }
+                PTBannerUploadLocalVideo(username,^(BOOL ok,NSError *error){
+                    UIAlertController *alert=[UIAlertController alertControllerWithTitle:ok ? @"Fallback banner set" : @"Saved locally, fallback upload failed"
+                        message:ok ? @"TikTok-native path was unavailable/unconfirmed, so FireTok users will see it looping in your header. No TikTok post was created." : (error.localizedDescription ?: @"Saved on this device only. Check Banner Server & Token.")
+                        preferredStyle:UIAlertControllerStyleAlert];
+                    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                    [weakSelf presentViewController:alert animated:YES completion:nil];
+                    if (ok) PTBannerUploadPoster(username);
+                    [weakSelf.tableView reloadData];
+                    PTRefreshInboxWallpaperViews();
+                });
+            };
+            if (!nativeRequested) { fallback(); return; }
+            if (nativeError || !nativeURL) { fallback(); return; }
+            // Hand off to TikTok's own editor. If its native controller cannot
+            // be found on this build, fall back instead of dead-ending.
+            UIViewController *presenter=weakSelf.navigationController ?: weakSelf;
+            BOOL opened=PTBannerOpenNativeProfileBackground(presenter,^(__unused BOOL openedNow,__unused NSString *detail){});
+            if (!opened) {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"TikTok editor not found on this build"
+                    message:@"TikTok's native background editor couldn't be opened automatically. Your 6-second clip was saved to Photos — open Edit profile > Background in TikTok and pick it there to save it on TikTok's servers (everyone will see it if TikTok accepts). FireTok fallback is being set too."
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){ fallback(); }]];
+                [weakSelf presentViewController:alert animated:YES completion:nil];
+                [weakSelf.tableView reloadData];
+                return;
+            }
+            [weakSelf.tableView reloadData];
+            PTRefreshInboxWallpaperViews();
+        });
+    });
+}
+- (void)removeProfileVideoBanner {
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Remove Video Banner"
+        message:@"Delete your local clips and fallback server banner? A TikTok-native banner must also be removed in TikTok's Edit profile > Background." 
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Remove" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){
+        NSString *username=[NSUserDefaults.standardUserDefaults stringForKey:PTProfileVideoBannerUsernameKey];
+        for (NSString *name in @[PTProfileVideoBannerFilename,@"pt_profile_banner.mov",PTProfileVideoBannerPosterFilename,PTProfileVideoBannerNativeClipFilename]) {
+            NSString *path=PTBannerDocumentsPath(name);
+            if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+        }
+        PTBannerDeleteRemote(username,^(__unused BOOL ok){
+            [weakSelf.tableView reloadData];
+            PTRefreshInboxWallpaperViews();
+        });
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)editBannerServerSettings {
+    if (!PTIsTargetTikTokBuild()) return;
+    UIAlertController *prompt=[UIAlertController alertControllerWithTitle:@"Banner Server & Token"
+        message:@"Server base URL from server/server.py (e.g. https://your-host.example.com) and your upload token for this username. Token stays on this device."
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;
+    [prompt addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.placeholder=@"https://your-banner-host"; field.text=[NSUserDefaults.standardUserDefaults stringForKey:PTProfileVideoBannerBaseURLKey];
+        field.keyboardType=UIKeyboardTypeURL; field.autocapitalizationType=UITextAutocapitalizationTypeNone; field.autocorrectionType=UITextAutocorrectionTypeNo;
+    }];
+    [prompt addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.placeholder=@"Upload token (your BANNER_TOKENS secret)"; field.text=[NSUserDefaults.standardUserDefaults stringForKey:PTProfileVideoBannerTokenKey];
+        field.autocapitalizationType=UITextAutocapitalizationTypeNone; field.autocorrectionType=UITextAutocorrectionTypeNo; field.secureTextEntry=YES;
+    }];
+    [prompt addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.placeholder=@"Your @username"; field.text=[NSUserDefaults.standardUserDefaults stringForKey:PTProfileVideoBannerUsernameKey];
+        field.autocapitalizationType=UITextAutocapitalizationTypeNone; field.autocorrectionType=UITextAutocorrectionTypeNo;
+    }];
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *saveAction){
+        NSString *urlText=[prompt.textFields[0].text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSString *tokenText=[prompt.textFields[1].text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSString *nameText=PTBannerNormalizeUsername(prompt.textFields[2].text);
+        [NSUserDefaults.standardUserDefaults setObject:urlText forKey:PTProfileVideoBannerBaseURLKey];
+        [NSUserDefaults.standardUserDefaults setObject:tokenText forKey:PTProfileVideoBannerTokenKey];
+        if (nameText.length) [NSUserDefaults.standardUserDefaults setObject:nameText forKey:PTProfileVideoBannerUsernameKey];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [weakSelf.tableView reloadData];
+        PTRefreshInboxWallpaperViews();
+    }]];
+    [self presentViewController:prompt animated:YES completion:nil];
 }
 @end
 
@@ -1693,6 +1927,7 @@ static void PTApplyProfileHeaderLayout(UIViewController *controller) {
     avatar.transform=CGAffineTransformTranslate(avatarBase,avatarDeltaX,0);
     identity.transform=CGAffineTransformTranslate(identityBase,identityDeltaX,0);
 }
+#import "PTProfileVideoBanner.h"
 static UIViewController *PTTop(void) {
     UIViewController *controller=PTWindow().rootViewController;
     while (controller) {
@@ -2121,6 +2356,7 @@ static void PTInstallViewDidAppearHook(void) {
             PTRefresh();
         }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            PTDeactivateProfileVideoBanners();
             PTDeactivateWallpaperControllers();
             PTPauseLiquidGlassTabBarAnimations();
         }];
