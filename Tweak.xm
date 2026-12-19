@@ -1465,8 +1465,11 @@ static UIColor *PTFireAccentColor(void) {
         message:@"Pick a clip (MP4/MOV, max 25 MB / 30 s). FireTok prepares a 6-second clip in Photos. It is NOT uploaded to TikTok yet: you must choose it in TikTok's own Edit profile > Background screen and tap Save. The optional FireTok fallback uses your configured server instead."
         preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Choose from Photos" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Add Video Banner (TikTok Background)" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
         if (!PTIsTargetTikTokBuild()) return;
+        // This Photos picker avoids TikTok's post composer. TikTok upload still
+        // happens only after the user selects the prepared clip in Background
+        // and confirms Save in TikTok.
         PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init];
         configuration.filter=[PHPickerFilter videosFilter];
         configuration.selectionLimit=1;

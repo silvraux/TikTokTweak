@@ -546,6 +546,8 @@ static NSHashTable<UIViewController *> *PTProfileWallpaperControllers;
         self.assertIn("PTBannerExportNativeClip", banner)
         self.assertIn("creationRequestForAssetFromVideoAtFileURL", banner)
         self.assertIn("Clip ready — TikTok has not received it", source)
+        self.assertIn('actionWithTitle:@"Add Video Banner (TikTok Background)"', source)
+        self.assertIn("PHPickerViewController", source)
         self.assertIn("tap Save", source)
         self.assertIn('NSString *state=PTProfileVideoBannerNativeReady() ? @"Clip prepared in Photos · not uploaded to TikTok yet"', source)
         # We do not make unsupported private-controller guesses or claim a TikTok API upload.
