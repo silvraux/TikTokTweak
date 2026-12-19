@@ -539,33 +539,29 @@ static NSHashTable<UIViewController *> *PTProfileWallpaperControllers;
         self.assertIn("MAX_BYTES", server)
         self.assertIn("/v1/banners/", server)
 
-    def test_profile_video_banner_native_tiktok_mode_with_fallback(self):
+    def test_profile_video_banner_tiktok_handoff_is_explicit_not_claimed_as_auto_upload(self):
         banner = (ROOT / "PTProfileVideoBanner.h").read_text()
         source = (ROOT / "Tweak.xm").read_text()
-        # TikTok-native (preferred) mode: gates forced, <=6s silent MP4 export,
-        # saved to Photos for TikTok's own picker, native editor discovery.
         self.assertIn("PTProfileVideoBannerNativeMaxSeconds = 6.0", banner)
         self.assertIn("PTBannerExportNativeClip", banner)
-        self.assertIn("CMTimeMakeWithSeconds(PTProfileVideoBannerNativeMaxSeconds,600)", banner)
-        self.assertIn("AVFileTypeMPEG4", banner)
         self.assertIn("creationRequestForAssetFromVideoAtFileURL", banner)
-        self.assertIn("PTBannerOpenNativeProfileBackground", banner)
-        self.assertIn("PTProfileVideoBannerNativeEnabled", banner)
-        self.assertIn("PTProfileVideoBannerNativeReady", banner)
-        # Settings: TikTok-servers toggle forces the existing native gates on,
-        # and the save flow prepares the native clip before any fallback.
-        self.assertIn('@"Use TikTok Servers for Banner"', source)
-        self.assertIn("profileVideoBannerNativeChanged", source)
-        self.assertIn("PTInstallProfileBackgroundGateHooks(); PTSetGateEnabled(YES)", source.replace("\n                ", " ").replace("\n    ", " ") if False else source)
-        self.assertIn("PTBannerExportNativeClip(dest", source)
-        self.assertIn("PTBannerOpenNativeProfileBackground(presenter", source)
-        self.assertIn("section==0 ? 11", source)
-        # Removing a banner also removes the prepared TikTok-native clip.
-        self.assertIn("PTProfileVideoBannerNativeClipFilename", source)
-        # README documents the TikTok-server path and its limits honestly.
+        self.assertIn("Clip ready — TikTok has not received it", source)
+        self.assertIn("tap Save", source)
+        self.assertIn('NSString *state=PTProfileVideoBannerNativeReady() ? @"Clip prepared in Photos · not uploaded to TikTok yet"', source)
+        # We do not make unsupported private-controller guesses or claim a TikTok API upload.
+        self.assertNotIn("PTBannerOpenNativeProfileBackground", source + banner)
         readme = (ROOT / "README.md").read_text()
-        self.assertIn("TikTok's own", readme)
-        self.assertIn("everyone", readme.lower())
+        self.assertIn("not an automatic upload", readme)
+        self.assertIn("not TikTok's server", readme)
+
+    def test_phpicker_video_temporary_url_is_copied_before_async_handoff(self):
+        source = (ROOT / "Tweak.xm").read_text()
+        picker = source.split("- (void)picker:(PHPickerViewController *)picker didFinishPicking:", 1)[1].split(
+            "- (void)removeInboxWallpaper", 1
+        )[0]
+        self.assertIn("PHPicker's URL is temporary", picker)
+        self.assertLess(picker.index("copyItemAtURL:tempURL"), picker.index("dispatch_async(dispatch_get_main_queue()"))
+        self.assertIn("saveProfileVideoBannerFromURL:stagedURL", picker)
 
     def test_documentation_describes_only_profile_circle_access_and_white_edge(self):
         readme = (ROOT / "README.md").read_text().lower()

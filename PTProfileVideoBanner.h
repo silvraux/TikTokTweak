@@ -9,12 +9,12 @@
 // (This header is included once; the forward declarations in Tweak.xm
 // above only exist so earlier hooks can call the entry points.)
 //
-// Profile Video Banner has two delivery modes:
-// 1. TikTok-native (preferred): force TikTok's own profileBg gates on and
-//    guide the user into TikTok's native Edit-profile > Background flow with
-//    a <=6s clip. TikTok's servers then store/serve it, so EVERYONE sees it.
-// 2. FireTok fallback: our server (see server/) serves a muted looping
-//    banner in the profile header for tweak users only.
+// Profile Video Banner has two distinct paths:
+// 1. TikTok handoff: prepare a <=6s clip in Photos. The user must explicitly
+//    select it in TikTok's own Edit-profile > Background UI and tap Save.
+//    This tweak cannot upload to TikTok or verify that TikTok accepted it.
+// 2. FireTok fallback: our configured server (see server/) serves a muted
+//    looping banner in the profile header for tweak users only.
 // No TikTok feed post is ever created. Included from Tweak.xm after the
 // existing helpers it reuses (PTIsTargetTikTokBuild, PTProfileHeaderHostView,
 // PTFindProfileViewOfClass, PTProfileHeaderHostView lookup). All entry points
@@ -274,7 +274,7 @@ static void PTApplyProfileVideoBanner(UIViewController *controller) {
 // (PTRegisterWallpaperController(controller, YES)); no second registry needed.
 // Export a TikTok-native-ready clip: first PTProfileVideoBannerNativeMaxSeconds,
 // silent, H.264 MP4. Stored in Documents; the user then saves it through
-// TikTok's own Edit profile > Background flow (see PTBannerOpenNativeProfileBackground).
+// TikTok's own Edit profile > Background flow (manual user action).
 static void PTBannerExportNativeClip(NSURL *sourceURL, void (^completion)(NSURL *, NSError *)) {
     NSString *destPath=PTBannerDocumentsPath(PTProfileVideoBannerNativeClipFilename);
     if (!sourceURL || !destPath.length) {
@@ -313,8 +313,11 @@ static void PTBannerExportNativeClip(NSURL *sourceURL, void (^completion)(NSURL 
             // Also save into Photos: TikTok's native background picker reads the
             // photo library, not TikTok's Documents dir, so the manual fallback
             // ("open Edit profile > Background and pick it there") needs this.
-            [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{ PHAssetChangeRequest *request=[PHAssetChangeRequest creationRequestForAssetFromVideoAtFileURL:result]; request.creationDate=[NSDate date]; } completionHandler:^(__unused BOOL success,__unused NSError *saveError){
-                if (completion) dispatch_async(dispatch_get_main_queue(),^{ completion(result,nil); });
+            [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{ PHAssetChangeRequest *request=[PHAssetChangeRequest creationRequestForAssetFromVideoAtFileURL:result]; request.creationDate=[NSDate date]; } completionHandler:^(BOOL success,NSError *saveError){
+                if (completion) dispatch_async(dispatch_get_main_queue(),^{
+                    if (success) completion(result,nil);
+                    else completion(nil,saveError ?: [NSError errorWithDomain:@"PTProfileVideoBanner" code:-14 userInfo:@{NSLocalizedDescriptionKey:@"Allow Photos access to prepare the clip for TikTok."}]);
+                });
             }];
         }];
     });
@@ -397,54 +400,7 @@ static void PTBannerUploadPoster(NSString *username) {
     NSURLSessionTask *task=[[NSURLSession sharedSession] uploadTaskWithRequest:request fromFile:[NSURL fileURLWithPath:path] completionHandler:^(__unused NSData *data,__unused NSURLResponse *response,__unused NSError *error){}];
     [task resume];
 }
-// Best-effort discovery of TikTok's native profile-background entry point.
-// TikTok 47.6.0 ships the feature behind -profileBgInAllowList/-profileEnableBg
-// (already forced by PTInstallProfileBackgroundGateHooks when the gate switch
-// is on). The exact editor class/selector is NOT confirmed in this repo, so
-// this only tries a small set of exact class names and common selector shapes,
-// verifying each with respondsToSelector before calling. Returns NO (caller
-// falls back to the FireTok server / manual instructions) if nothing matches.
-static BOOL PTBannerOpenNativeProfileBackground(UIViewController * fromPresenter, void (^completion)(BOOL, NSString *)) {
-    UIViewController *presenter=fromPresenter;
-    if (!PTIsTargetTikTokBuild() || !presenter || !presenter.view.window) {
-        if (completion) completion(NO,@"native-unavailable");
-        return NO;
-    }
-    // Already inside TikTok's edit-profile flow? The gate hooks make its
-    // Background row appear there; dismissing FireTok settings is enough for
-    // the user to tap it. Detect a presented/navigation edit screen by class.
-    UIViewController *top=presenter;
-    while (top.presentedViewController) top=top.presentedViewController;
-    NSString *topClass=NSStringFromClass(top.class);
-    for (NSString *marker in @[@"EditProfile", @"ProfileEdit", @"UserProfileEdit"]) {
-        if ([topClass containsString:marker]) {
-            if (completion) completion(YES,@"edit-profile-open");
-            return YES;
-        }
-    }
-    // Try instantiating a native editor controller and presenting it.
-    NSArray<NSString *> *candidateClasses=@[
-        @"TTKProfileBackgroundViewController",
-        @"TTKProfileEditBackgroundViewController",
-        @"AWEUserProfileBackgroundViewController",
-        @"TTKEditProfileBackgroundViewController",
-        @"TTKProfileBgViewController"
-    ];
-    for (NSString *name in candidateClasses) {
-        Class cls=objc_getClass(name.UTF8String);
-        if (!cls) continue;
-        if (![cls isSubclassOfClass:UIViewController.class]) continue;
-        @try {
-            UIViewController *editor=[[cls alloc] init];
-            if (!editor) continue;
-            UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:editor];
-            [presenter presentViewController:nav animated:YES completion:^{ if (completion) completion(YES,name); }];
-            return YES;
-        } @catch (__unused NSException *exception) { continue; }
-    }
-    if (completion) completion(NO,@"native-unavailable");
-    return NO;
-}
+
 static void PTBannerDeleteRemote(NSString *username, void (^completion)(BOOL)) {
     if (!PTProfileVideoBannerConfigured()) { if (completion) completion(YES); return; }
     NSURL *url=PTBannerURL(username,nil);

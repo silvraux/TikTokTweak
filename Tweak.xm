@@ -149,7 +149,6 @@ static BOOL PTProfileVideoBannerNativeEnabled(void);
 static void PTSetProfileVideoBannerNativeEnabled(BOOL enabled);
 static BOOL PTProfileVideoBannerNativeReady(void);
 static void PTBannerExportNativeClip(NSURL *sourceURL, void (^completion)(NSURL *, NSError *));
-static BOOL PTBannerOpenNativeProfileBackground(UIViewController *presenter, void (^completion)(BOOL, NSString *));
 static void PTProfileMusicButtonTapped(UIView *button);
 static void PTApplyFYPLayout(UIViewController *controller);
 static void PTInstallProfileWallpaperHooks(void);
@@ -1225,7 +1224,7 @@ static UIColor *PTFireAccentColor(void) {
     return @[@"Appearance", @"Inbox", @"Diagnostics", @"About", @"Comments"][section];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section==0) return @"Video banners can go through TikTok's own profile-background servers (everyone sees it if TikTok accepts your account) with our server as fallback for FireTok users.";
+    if (section==0) return @"Prepare a clip for TikTok to review manually in its Edit profile > Background screen. TikTok has not received it until you select it and tap Save. Optional FireTok fallback is separate.";
     if (section==1) return @"The Inbox image is drawn behind TikTok's own Inbox content and never leaves this device.";
     if (section==2) return @"Captures are saved locally and are never uploaded automatically.";
     if (section==3) return @"FireTok 1.1.0 • TikTok 47.6.0 (476038) • banner sync optional";
@@ -1264,10 +1263,10 @@ static UIColor *PTFireAccentColor(void) {
             NSString *musicTitle=PTProfileMusicEnabled() ? (PTProfileMusicInfo()[@"title"] ?: @"TikTok Music") : nil;
             cell.textLabel.text=@"Profile Music"; cell.detailTextLabel.text=musicTitle ? [NSString stringWithFormat:@"%@ · tap to change",musicTitle] : @"Not set · tap to choose"; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         } else if (indexPath.row==6) {
-            NSString *state=PTProfileVideoBannerNativeReady() ? @"TikTok clip ready · tap for TikTok-server banner" : (PTProfileVideoBannerLocalReady() ? @"On (FireTok fallback) · tap to use TikTok's servers" : @"Not set · tap to choose a video");
+            NSString *state=PTProfileVideoBannerNativeReady() ? @"Clip prepared in Photos · not uploaded to TikTok yet" : (PTProfileVideoBannerLocalReady() ? @"Local clip ready · optional FireTok fallback" : @"Not set · tap to choose a video");
             cell.textLabel.text=@"Profile Video Banner"; cell.detailTextLabel.text=state; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
         } else if (indexPath.row==7) {
-            cell.textLabel.text=@"Use TikTok Servers for Banner"; cell.detailTextLabel.text=@"Send banner via TikTok's native profile background (everyone sees it if TikTok accepts)";
+            cell.textLabel.text=@"Prepare Clip for TikTok"; cell.detailTextLabel.text=@"Prepares a 6-second clip in Photos; select it and tap Save in TikTok to upload";
             UISwitch *toggle=[UISwitch new]; toggle.on=PTProfileVideoBannerNativeEnabled(); toggle.accessibilityLabel=cell.textLabel.text; toggle.accessibilityHint=cell.detailTextLabel.text;
             [toggle addTarget:self action:@selector(profileVideoBannerNativeChanged:) forControlEvents:UIControlEventValueChanged]; cell.accessoryView=toggle; cell.selectionStyle=UITableViewCellSelectionStyleNone;
         } else if (indexPath.row==10) {
@@ -1387,7 +1386,36 @@ static UIColor *PTFireAccentColor(void) {
 - (void)chooseInboxWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@NO,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
 - (void)chooseProfileWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
 - (void)chooseCommentWallpaper { if (!PTIsTargetTikTokBuild()) return; PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init]; configuration.filter=[PHPickerFilter imagesFilter]; configuration.selectionLimit=1; PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration]; picker.delegate=self; objc_setAssociatedObject(picker,&PTWallpaperPickerProfileKey,@2,OBJC_ASSOCIATION_RETAIN_NONATOMIC); [self presentViewController:picker animated:YES completion:nil]; }
-- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results { [picker dismissViewControllerAnimated:YES completion:nil]; NSInteger bannerTarget=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; if (bannerTarget==3) { NSItemProvider *videoProvider=results.firstObject.itemProvider; if (!videoProvider || ![videoProvider hasItemConformingToTypeIdentifier:UTTypeMovie.identifier]) return; __weak typeof(self) weakSelf=self; [videoProvider loadFileRepresentationForTypeIdentifier:UTTypeMovie.identifier completionHandler:^(NSURL *tempURL,NSError *loadError){ dispatch_async(dispatch_get_main_queue(),^{ if (loadError || !tempURL) return; NSError *validationError=nil; if (!PTBannerValidateVideoFile(tempURL,&validationError)) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Video not accepted" message:validationError.localizedDescription ?: @"That clip is too large (max 25 MB / 30 s)." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } [weakSelf saveProfileVideoBannerFromURL:tempURL]; }); }]; return; } NSItemProvider *provider=results.firstObject.itemProvider; if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return; __weak typeof(self) weakSelf=self; [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error){ dispatch_async(dispatch_get_main_queue(),^{ if (!image || error) return; NSData *data=UIImageJPEGRepresentation(image,.90); NSInteger target=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; NSString *path=target==2 ? PTCommentWallpaperPath() : (target==1 ? PTProfileWallpaperPath() : PTInboxWallpaperPath()); NSError *writeError=nil; if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } if (target!=2) PTInvalidateWallpaperRequests(target==1); [weakSelf.tableView reloadData]; if (target==2) PTRefreshCommentWallpaperViews(); else PTRefreshInboxWallpaperViews(); }); }]; }
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results { [picker dismissViewControllerAnimated:YES completion:nil]; NSInteger bannerTarget=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; if (bannerTarget==3) { NSItemProvider *videoProvider=results.firstObject.itemProvider; if (!videoProvider || ![videoProvider hasItemConformingToTypeIdentifier:UTTypeMovie.identifier]) return; __weak typeof(self) weakSelf=self; [videoProvider loadFileRepresentationForTypeIdentifier:UTTypeMovie.identifier completionHandler:^(NSURL *tempURL,NSError *loadError){
+        // PHPicker's URL is temporary and is valid only until this completion
+        // handler returns. Copy it synchronously before dispatching to UIKit.
+        NSURL *stagedURL=nil;
+        NSError *stageError=loadError;
+        if (!stageError && tempURL) {
+            NSString *ext=tempURL.pathExtension.length ? tempURL.pathExtension : @"mp4";
+            NSString *name=[NSString stringWithFormat:@"pt-banner-import-%@.%@",[[NSUUID UUID] UUIDString],ext];
+            stagedURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+            if (![NSFileManager.defaultManager copyItemAtURL:tempURL toURL:stagedURL error:&stageError]) stagedURL=nil;
+        }
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (stageError || !stagedURL) {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't read selected video" message:stageError.localizedDescription ?: @"The selected video couldn't be copied from Photos." preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [weakSelf presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            NSError *validationError=nil;
+            if (!PTBannerValidateVideoFile(stagedURL,&validationError)) {
+                [NSFileManager.defaultManager removeItemAtURL:stagedURL error:nil];
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Video not accepted" message:validationError.localizedDescription ?: @"That clip is too large (max 25 MB / 30 s)." preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [weakSelf presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            [weakSelf saveProfileVideoBannerFromURL:stagedURL];
+            [NSFileManager.defaultManager removeItemAtURL:stagedURL error:nil];
+        });
+    }]; return; } NSItemProvider *provider=results.firstObject.itemProvider; if (!provider || ![provider canLoadObjectOfClass:UIImage.class]) return; __weak typeof(self) weakSelf=self; [provider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *image,NSError *error){ dispatch_async(dispatch_get_main_queue(),^{ if (!image || error) return; NSData *data=UIImageJPEGRepresentation(image,.90); NSInteger target=[objc_getAssociatedObject(picker,&PTWallpaperPickerProfileKey) integerValue]; NSString *path=target==2 ? PTCommentWallpaperPath() : (target==1 ? PTProfileWallpaperPath() : PTInboxWallpaperPath()); NSError *writeError=nil; if (!data || !path.length || ![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) { UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Couldn't save wallpaper" message:writeError.localizedDescription ?: @"The selected image could not be saved on this device." preferredStyle:UIAlertControllerStyleAlert]; [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [weakSelf presentViewController:alert animated:YES completion:nil]; return; } if (target!=2) PTInvalidateWallpaperRequests(target==1); [weakSelf.tableView reloadData]; if (target==2) PTRefreshCommentWallpaperViews(); else PTRefreshInboxWallpaperViews(); }); }]; }
 - (void)removeInboxWallpaper { NSString *path=PTInboxWallpaperPath(); if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil]; [self.tableView reloadData]; PTRefreshInboxWallpaperViews(); }
 - (void)removeProfileWallpaper { NSString *path=PTProfileWallpaperPath(); if (path.length) [NSFileManager.defaultManager removeItemAtPath:path error:nil]; [self.tableView reloadData]; PTRefreshInboxWallpaperViews(); }
 - (void)wallpaperOpacityChanged:(UISlider *)sender { [NSUserDefaults.standardUserDefaults setDouble:sender.value forKey:PTInboxWallpaperOpacityKey]; PTRefreshInboxWallpaperViews(); }
@@ -1434,7 +1462,7 @@ static UIColor *PTFireAccentColor(void) {
 - (void)chooseProfileVideoBanner {
     if (!PTIsTargetTikTokBuild()) return;
     UIAlertController *sheet=[UIAlertController alertControllerWithTitle:@"Profile Video Banner"
-        message:@"Pick a clip (MP4/MOV, max 25 MB / 30 s). With TikTok Servers on, FireTok trims it to TikTok's 6-second native banner and opens TikTok's own background editor — TikTok's servers then show it to everyone if accepted. Our server remains the fallback. No feed post is created."
+        message:@"Pick a clip (MP4/MOV, max 25 MB / 30 s). FireTok prepares a 6-second clip in Photos. It is NOT uploaded to TikTok yet: you must choose it in TikTok's own Edit profile > Background screen and tap Save. The optional FireTok fallback uses your configured server instead."
         preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;
     [sheet addAction:[UIAlertAction actionWithTitle:@"Choose from Photos" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
@@ -1531,20 +1559,22 @@ static UIColor *PTFireAccentColor(void) {
                 });
             };
             if (!nativeRequested) { fallback(); return; }
-            if (nativeError || !nativeURL) { fallback(); return; }
-            // Hand off to TikTok's own editor. If its native controller cannot
-            // be found on this build, fall back instead of dead-ending.
-            UIViewController *presenter=weakSelf.navigationController ?: weakSelf;
-            BOOL opened=PTBannerOpenNativeProfileBackground(presenter,^(__unused BOOL openedNow,__unused NSString *detail){});
-            if (!opened) {
-                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"TikTok editor not found on this build"
-                    message:@"TikTok's native background editor couldn't be opened automatically. Your 6-second clip was saved to Photos — open Edit profile > Background in TikTok and pick it there to save it on TikTok's servers (everyone will see it if TikTok accepts). FireTok fallback is being set too."
+            if (nativeError || !nativeURL) {
+                UIAlertController *failed=[UIAlertController alertControllerWithTitle:@"Couldn't prepare TikTok clip"
+                    message:nativeError.localizedDescription ?: @"The clip was saved locally, but could not be prepared in Photos. No upload was made to TikTok or the FireTok server."
                     preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){ fallback(); }]];
-                [weakSelf presentViewController:alert animated:YES completion:nil];
-                [weakSelf.tableView reloadData];
+                [failed addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [weakSelf presentViewController:failed animated:YES completion:nil];
                 return;
             }
+            // TikTok's own UI must complete the upload; this tweak has no verified
+            // TikTok upload API/editor route. Never claim staging means upload.
+            UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Clip ready — TikTok has not received it"
+                message:@"FireTok saved the trimmed clip to Photos. To send it to TikTok, open your TikTok profile, tap Edit profile > Background, choose the clip, and tap Save. TikTok's app must confirm that save. FireTok's separate fallback can still be uploaded to the server you configured."
+                preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleDefault handler:nil]];
+            [alert addAction:[UIAlertAction actionWithTitle:@"Set FireTok fallback" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){ fallback(); }]];
+            [weakSelf presentViewController:alert animated:YES completion:nil];
             [weakSelf.tableView reloadData];
             PTRefreshInboxWallpaperViews();
         });
