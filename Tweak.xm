@@ -1460,7 +1460,7 @@ static UIColor *PTFireAccentColor(void) {
                 [weakSelf presentViewController:bad animated:YES completion:nil];
                 return;
             }
-            NSURLSessionTask *task=[[NSURLSession sharedSession] downloadTaskWithURL:remote completionHandler:^(NSURL *location,NSError *error){
+            NSURLSessionTask *task=[[NSURLSession sharedSession] downloadTaskWithURL:remote completionHandler:^(NSURL *location,NSURLResponse *response,NSError *error){
                 dispatch_async(dispatch_get_main_queue(),^{
                     if (error || !location) {
                         UIAlertController *fail=[UIAlertController alertControllerWithTitle:@"Couldn't download video" message:error.localizedDescription ?: @"The download failed." preferredStyle:UIAlertControllerStyleAlert];
