@@ -20,14 +20,6 @@
 // PTFindProfileViewOfClass, PTProfileHeaderHostView lookup). All entry points
 // are exact-build and target-bundle gated like the other features.
 
-static NSString * const PTProfileVideoBannerBaseURLKey = @"pt_banner_base_url";
-static NSString * const PTProfileVideoBannerTokenKey = @"pt_banner_token";
-static NSString * const PTProfileVideoBannerUsernameKey = @"pt_banner_username";
-static NSString * const PTProfileVideoBannerLocalEnabledKey = @"pt_banner_local_enabled";
-static NSString * const PTProfileVideoBannerNativeEnabledKey = @"pt_banner_native_enabled";
-static NSString * const PTProfileVideoBannerNativeClipFilename = @"pt_profile_banner_tiktok.mp4";
-static NSString * const PTProfileVideoBannerFilename = @"pt_profile_banner.mp4";
-static NSString * const PTProfileVideoBannerPosterFilename = @"pt_profile_banner_poster.jpg";
 static const uint64_t PTProfileVideoBannerMaxBytes = 25 * 1024 * 1024;
 static const double PTProfileVideoBannerMaxSeconds = 30.0;
 // TikTok's native profile-background video is a short looping clip
@@ -187,7 +179,7 @@ static void PTAttachProfileVideoBanner(UIViewController *controller, UIView *hos
     if (UIAccessibilityIsReduceMotionEnabled()) return;
     AVURLAsset *asset=[AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:filePath] options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}];
     AVPlayerItem *item=[AVPlayerItem playerItemWithAsset:asset];
-    AVPlayer *player=[AVPlayer playerWithItem:item];
+    AVPlayer *player=[AVPlayer playerWithPlayerItem:item];
     player.volume=0;
     player.actionAtItemEnd=AVPlayerActionAtItemEndNone;
     objc_setAssociatedObject(controller,&PTProfileVideoBannerPlayerKey,player,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -206,7 +198,6 @@ static void PTAttachProfileVideoBanner(UIViewController *controller, UIView *hos
     AVPlayerLayer *layer=[AVPlayerLayer playerLayerWithPlayer:player];
     layer.videoGravity=AVLayerVideoGravityResizeAspectFill;
     layer.frame=layerView.bounds;
-    layer.autoresizingMask=kCALayerWidthSizable|kCALayerHeightSizable;
     [layerView.layer addSublayer:layer];
     objc_setAssociatedObject(controller,&PTProfileVideoBannerLayerKey,layerView,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [host insertSubview:layerView aboveSubview:poster];
@@ -235,7 +226,7 @@ static void PTResolveProfileVideoBanner(UIViewController *controller, UIView *ho
         BOOL cachedIsCurrent=updatedAt && [PTBannerResolvedUpdatedAt[username] isEqualToNumber:updatedAt] && [[NSFileManager defaultManager] fileExistsAtPath:cached];
         if (cachedIsCurrent) { dispatch_async(dispatch_get_main_queue(),^{ PTRefreshProfileVideoBanner(controller); }); return; }
         NSURL *fileURL=PTBannerURL(username,@"file");
-        NSURLSessionTask *download=[[NSURLSession sharedSession] downloadTaskWithURL:fileURL completionHandler:^(NSURL *location,NSError *downloadError){
+        NSURLSessionTask *download=[[NSURLSession sharedSession] downloadTaskWithURL:fileURL completionHandler:^(NSURL *location,NSURLResponse *response,NSError *downloadError){
             if (downloadError || !location) { if (!cachedIsCurrent) return; }
             NSString *dest=PTBannerCachePath(username,@"mp4");
             if (!downloadError && location) {
